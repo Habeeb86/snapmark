@@ -42,7 +42,7 @@ foreach ($dir in $TargetDirs) {
     $sc.Arguments = "`"$mainPy`""
     $sc.WorkingDirectory = $AppDir
     if (Test-Path $icon) {
-        $sc.IconLocation = $icon
+        $sc.IconLocation = "$icon,0"
     }
     $sc.Description = "SnapMark - Screen Capture and Object Annotator"
     $sc.Save()

@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QMimeData, QSettings, Qt, QTimer
-from PyQt6.QtGui import QAction, QCloseEvent, QColor, QIcon, QImage, QKeyEvent, QKeySequence, QPixmap
+from PyQt6.QtGui import QAction, QCloseEvent, QColor, QIcon, QImage, QKeyEvent, QKeySequence, QPixmap, QShowEvent
 from PyQt6.QtWidgets import (
     QApplication,
     QButtonGroup,
@@ -266,6 +266,10 @@ class MainWindow(QMainWindow):
         self.setStyleSheet(DARK_STYLESHEET)
 
         self._app_dir = Path(__file__).resolve().parent
+        self._win_icon_applied = False
+        icon_path = self._app_dir / "snapmark.ico"
+        if icon_path.exists():
+            self.setWindowIcon(QIcon(str(icon_path)))
         self._overlay: CropOverlay | None = None
         self._capturing = False
         self._last_save_dir = str(Path.home() / "Pictures")
@@ -1144,6 +1148,48 @@ class MainWindow(QMainWindow):
                 f"New version v{info.latest_version} available on GitHub! Click to update."
             )
             self._notify(f"New SnapMark update v{info.latest_version} is available — click Update!", 6000)
+
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        if not self._win_icon_applied:
+            self._win_icon_applied = True
+            self._apply_win32_taskbar_icon()
+
+    def _apply_win32_taskbar_icon(self) -> None:
+        """Explicitly bind snapmark.ico to the native Win32 window (Title bar + Taskbar)."""
+        if (
+            os.name != "nt"
+            or os.environ.get("QT_QPA_PLATFORM", "").lower() == "offscreen"
+        ):
+            return
+        icon_path = self._app_dir / "snapmark.ico"
+        if not icon_path.is_file():
+            return
+        try:
+            import ctypes
+
+            hwnd = int(self.winId())
+            if not hwnd:
+                return
+            user32 = ctypes.windll.user32
+            IMAGE_ICON = 1
+            LR_LOADFROMFILE = 0x0010
+            WM_SETICON = 0x0080
+            ICON_SMALL = 0
+            ICON_BIG = 1
+
+            hicon_big = user32.LoadImageW(
+                None, str(icon_path), IMAGE_ICON, 48, 48, LR_LOADFROMFILE
+            )
+            hicon_small = user32.LoadImageW(
+                None, str(icon_path), IMAGE_ICON, 16, 16, LR_LOADFROMFILE
+            )
+            if hicon_big:
+                user32.SendMessageW(hwnd, WM_SETICON, ICON_BIG, hicon_big)
+            if hicon_small:
+                user32.SendMessageW(hwnd, WM_SETICON, ICON_SMALL, hicon_small)
+        except Exception:
+            pass
 
     def closeEvent(self, event: QCloseEvent) -> None:
         # Close window to Windows System Tray so SnapMark & global hotkey keep running

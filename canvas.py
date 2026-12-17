@@ -300,6 +300,25 @@ class AnnotationScene(QGraphicsScene):
     ) -> None:
         self.undo_stack.push(TextEditCommand(item, old_text, new_text))
 
+    def record_property_change(
+        self,
+        item: Any,
+        prop_name: str,
+        old_val: Any,
+        new_val: Any,
+        description: str = "Change Property",
+    ) -> None:
+        self.undo_stack.push(
+            PropertyChangeCommand(
+                [item],
+                prop_name,
+                [old_val],
+                new_val,
+                on_applied=self._on_selection_changed,
+                description=description,
+            )
+        )
+
     # ---- Deletion & Clear All ----
 
     def delete_items(self, items: list[QGraphicsItem], description: str = "Delete Annotation") -> None:
@@ -399,6 +418,13 @@ class AnnotationScene(QGraphicsScene):
             return
 
         sp = event.scenePos()
+
+        # Even while a drawing tool is active, clicking a resize handle of an
+        # already-selected item immediately resizes that item instead of drawing over it.
+        for sel_item in list(self.selectedItems()):
+            if hasattr(sel_item, "has_handle_at_scene_pos") and sel_item.has_handle_at_scene_pos(sp):
+                super().mousePressEvent(event)
+                return
 
         if self._tool == Tool.TEXT:
             # Clicking an existing text item re-opens inline editing
@@ -523,6 +549,9 @@ class AnnotationScene(QGraphicsScene):
                     }
                     desc = desc_map.get(getattr(item, "annotation_kind", ""), "Add Annotation")
                     self.undo_stack.push(AddItemCommand(self, item, desc))
+                    # Auto-select newly drawn symbol so its resize handles are immediately accessible
+                    self.clearSelection()
+                    item.setSelected(True)
                     self._emit_annotation_count()
 
             event.accept()
@@ -588,6 +617,11 @@ class AnnotationView(QGraphicsView):
         self._zoom = clamped
         self.resetTransform()
         self.scale(self._zoom, self._zoom)
+        # Recompute zoom-compensated handle geometry for all annotation items
+        for item in self._scene.annotation_items():
+            if hasattr(item, "prepareGeometryChange"):
+                item.prepareGeometryChange()
+            item.update()
         self.zoomChanged.emit(self._zoom)
 
     def zoom_in(self) -> None:

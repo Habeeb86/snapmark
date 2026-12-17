@@ -276,6 +276,9 @@ class UpdateInstallWorker(QThread):
 
             apply_update_from_zip(tmp_zip, self._app_dir)
 
+            self.progress.emit(80, "Refreshing Windows shortcuts and icon cache...")
+            refresh_windows_shortcuts_and_icon_cache(self._app_dir)
+
             new_req_text = old_req_file.read_text(encoding="utf-8") if old_req_file.exists() else ""
             if new_req_text.strip() != old_req_text.strip():
                 self.progress.emit(85, "Updating Python dependencies...")
@@ -314,10 +317,52 @@ class UpdateInstallWorker(QThread):
                     pass
 
 
+def refresh_windows_shortcuts_and_icon_cache(app_dir: Path) -> None:
+    """
+    Refresh Desktop/Start Menu shortcuts (if present) and notify Windows Explorer
+    to flush its icon cache so updated `snapmark.ico` displays immediately.
+    """
+    if sys.platform != "win32":
+        return
+    try:
+        script = app_dir / "scripts" / "manage_shortcuts.ps1"
+        if script.is_file():
+            creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            subprocess.run(
+                [
+                    "powershell",
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    str(script),
+                    "-Action",
+                    "create",
+                    "-AppDir",
+                    str(app_dir),
+                ],
+                check=False,
+                capture_output=True,
+                timeout=15.0,
+                creationflags=creation_flags,
+            )
+    except Exception:
+        pass
+
+    try:
+        import ctypes
+
+        SHCNE_ASSOCCHANGED = 0x08000000
+        SHCNF_IDLIST = 0x0000
+        ctypes.windll.shell32.SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None)
+    except Exception:
+        pass
+
+
 def relaunch_application(app_dir: Path) -> None:
-    """Spawn a fresh instance of SnapMark and quit the current process."""
+    """Spawn a fresh instance of SnapMark (waiting for lock release) and quit current process."""
     main_py = app_dir / "main.py"
-    subprocess.Popen([sys.executable, str(main_py)], cwd=str(app_dir))
+    subprocess.Popen([sys.executable, str(main_py), "--after-update"], cwd=str(app_dir))
     app = QApplication.instance()
     if app is not None:
         app.quit()

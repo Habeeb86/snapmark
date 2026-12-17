@@ -44,6 +44,7 @@ from items import (
 )
 from main_window import MainWindow
 from ocr import DEFAULT_OCR_LANGUAGE, OcrResultData, group_boxes_into_lines, has_rapidocr
+from single_instance import SingleInstanceGuard
 from translator import DEFAULT_TARGET_LANGUAGE, TARGET_LANGUAGES, TranslateResult, split_text_chunks
 from updater import (
     apply_update_from_zip,
@@ -476,6 +477,50 @@ class SnapMarkTests(unittest.TestCase):
         out = self.scene.render_clean_image()
         self.assertFalse(out.isNull())
         self.assertEqual(len(self.scene.selectedItems()), 0)
+
+    def test_zoom_aware_resize_handles_for_all_symbols_and_text(self) -> None:
+        # Zoom out to 0.5x and verify handles scale up in scene units so they remain easy to grab
+        self.window.view.set_zoom(0.5)
+
+        rect = RectAnnotationItem(QRectF(50, 50, 120, 80), QColor("#ef4444"), 4)
+        arrow = ArrowAnnotationItem(QPointF(50, 200), QPointF(220, 200), QColor("#38bdf8"), 4)
+        text = TextAnnotationItem(QPointF(100, 100), QColor("#ffffff"), font_size=24, text="Resizable")
+
+        for it in (rect, arrow, text):
+            self.scene.undo_stack.push(AddItemCommand(self.scene, it, "Add"))
+            it.setSelected(True)
+
+        # Corner handle of rect at bottom-right (170, 130) must be easily hit even slightly offset
+        self.assertTrue(rect.has_handle_at_scene_pos(QPointF(170, 130)))
+        self.assertTrue(rect.has_handle_at_scene_pos(QPointF(182, 142)))
+        # Endpoint handle of arrow at p2 (220, 200) must be hit cleanly
+        self.assertTrue(arrow.has_handle_at_scene_pos(QPointF(220, 200)))
+        # Text item now has an interactive bottom-right resize handle
+        br_scene = text.mapToScene(text._resize_handle_rect().center())
+        self.assertTrue(text.has_handle_at_scene_pos(br_scene))
+
+    def test_single_instance_guard_blocks_duplicate_and_notifies_primary(self) -> None:
+        server_name = f"SnapMark_Test_Lock_{os.getpid()}"
+        activated: list[bool] = []
+
+        g1 = SingleInstanceGuard(server_name=server_name)
+        g2 = SingleInstanceGuard(server_name=server_name)
+        try:
+            self.assertTrue(g1.acquire(on_activate=lambda: activated.append(True)))
+            # Second launch must detect existing instance, send SHOW, and return False
+            self.assertFalse(g2.acquire())
+            QApplication.processEvents()
+            self.assertEqual(activated, [True])
+        finally:
+            g1.release()
+            g2.release()
+
+        # After release, a new instance can acquire cleanly
+        g3 = SingleInstanceGuard(server_name=server_name)
+        try:
+            self.assertTrue(g3.acquire())
+        finally:
+            g3.release()
 
 
 if __name__ == "__main__":

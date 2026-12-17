@@ -39,9 +39,21 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-HANDLE_SIZE = 9.0
+HANDLE_SIZE = 11.0
 HANDLE_HALF = HANDLE_SIZE / 2.0
 MIN_BOX_SIZE = 8.0
+
+
+def item_view_scale(item: QGraphicsItem) -> float:
+    """Return the active QGraphicsView zoom factor so resize handles stay crisp at any zoom."""
+    sc = item.scene()
+    if sc is not None:
+        views = sc.views()
+        if views:
+            scale = float(views[0].transform().m11())
+            if scale > 0.05:
+                return max(0.15, min(6.0, scale))
+    return 1.0
 
 HANDLE_CURSORS: dict[str, Qt.CursorShape] = {
     "tl": Qt.CursorShape.SizeFDiagCursor,
@@ -210,14 +222,20 @@ class ResizableBoxItem(QGraphicsItem, AnnotationMixin):
             self._stroke_width = max(1, int(value))
             self.update()
 
-    # ---- Resize handles ----
+    # ---- Resize handles (zoom-compensated so handles stay crisp & easy to grab) ----
+
+    def _handle_size_scene(self) -> float:
+        return HANDLE_SIZE / item_view_scale(self)
+
+    def _handle_hit_pad(self) -> float:
+        return 7.0 / item_view_scale(self)
 
     def _handle_rects(self) -> dict[str, QRectF]:
         r = self._rect
         cx = r.center().x()
         cy = r.center().y()
-        hs = HANDLE_SIZE
-        hh = HANDLE_HALF
+        hs = self._handle_size_scene()
+        hh = hs / 2.0
         return {
             "tl": QRectF(r.left() - hh, r.top() - hh, hs, hs),
             "t": QRectF(cx - hh, r.top() - hh, hs, hs),
@@ -232,15 +250,17 @@ class ResizableBoxItem(QGraphicsItem, AnnotationMixin):
     def _handle_at(self, local_pos: QPointF) -> str | None:
         if not self.isSelected():
             return None
-        # Slight extra tolerance so grabbing handles feels responsive
-        pad = 3.0
+        pad = self._handle_hit_pad()
         for name, rect in self._handle_rects().items():
             if rect.adjusted(-pad, -pad, pad, pad).contains(local_pos):
                 return name
         return None
 
+    def has_handle_at_scene_pos(self, scene_pos: QPointF) -> bool:
+        return self._handle_at(self.mapFromScene(scene_pos)) is not None
+
     def boundingRect(self) -> QRectF:
-        margin = max(self._stroke_width / 2.0, HANDLE_HALF) + 6.0
+        margin = max(self._stroke_width / 2.0, self._handle_size_scene() / 2.0 + self._handle_hit_pad()) + 6.0
         return self._rect.adjusted(-margin, -margin, margin, margin)
 
     def _draw_selection_chrome(self, painter: QPainter) -> None:
@@ -369,11 +389,12 @@ class RectAnnotationItem(ResizableBoxItem):
         outline = QPainterPath()
         outline.addRect(self._rect)
         stroker = QPainterPathStroker()
-        stroker.setWidth(max(14.0, float(self._stroke_width) + 10.0))
+        stroker.setWidth(max(18.0 / item_view_scale(self), float(self._stroke_width) + 12.0))
         hit = stroker.createStroke(outline)
         if self.isSelected():
+            pad = self._handle_hit_pad()
             for hrect in self._handle_rects().values():
-                hit.addRect(hrect.adjusted(-3, -3, 3, 3))
+                hit.addRect(hrect.adjusted(-pad, -pad, pad, pad))
         return hit
 
     def paint(
@@ -407,11 +428,12 @@ class EllipseAnnotationItem(ResizableBoxItem):
         outline = QPainterPath()
         outline.addEllipse(self._rect)
         stroker = QPainterPathStroker()
-        stroker.setWidth(max(14.0, float(self._stroke_width) + 10.0))
+        stroker.setWidth(max(18.0 / item_view_scale(self), float(self._stroke_width) + 12.0))
         hit = stroker.createStroke(outline)
         if self.isSelected():
+            pad = self._handle_hit_pad()
             for hrect in self._handle_rects().values():
-                hit.addRect(hrect.adjusted(-3, -3, 3, 3))
+                hit.addRect(hrect.adjusted(-pad, -pad, pad, pad))
         return hit
 
     def paint(
@@ -535,8 +557,9 @@ class BlurAnnotationItem(ResizableBoxItem):
         hit = QPainterPath()
         hit.addRect(self._rect)
         if self.isSelected():
+            pad = self._handle_hit_pad()
             for hrect in self._handle_rects().values():
-                hit.addRect(hrect.adjusted(-3, -3, 3, 3))
+                hit.addRect(hrect.adjusted(-pad, -pad, pad, pad))
         return hit
 
     def paint(
@@ -607,8 +630,9 @@ class EmojiAnnotationItem(ResizableBoxItem):
         hit = QPainterPath()
         hit.addRect(self._rect)
         if self.isSelected():
+            pad = self._handle_hit_pad()
             for hrect in self._handle_rects().values():
-                hit.addRect(hrect.adjusted(-3, -3, 3, 3))
+                hit.addRect(hrect.adjusted(-pad, -pad, pad, pad))
         return hit
 
     def paint(
@@ -732,9 +756,15 @@ class ArrowAnnotationItem(QGraphicsItem, AnnotationMixin):
         poly = QPolygonF([self._p2, left_wing, right_wing])
         return head_len, head_width, poly, shaft_end
 
+    def _handle_size_scene(self) -> float:
+        return (HANDLE_SIZE + 1.0) / item_view_scale(self)
+
+    def _handle_hit_pad(self) -> float:
+        return 8.0 / item_view_scale(self)
+
     def _handle_rects(self) -> dict[str, QRectF]:
-        hh = HANDLE_HALF + 0.5
-        hs = HANDLE_SIZE + 1.0
+        hs = self._handle_size_scene()
+        hh = hs / 2.0
         return {
             "p1": QRectF(self._p1.x() - hh, self._p1.y() - hh, hs, hs),
             "p2": QRectF(self._p2.x() - hh, self._p2.y() - hh, hs, hs),
@@ -743,14 +773,17 @@ class ArrowAnnotationItem(QGraphicsItem, AnnotationMixin):
     def _handle_at(self, local_pos: QPointF) -> str | None:
         if not self.isSelected():
             return None
-        pad = 4.0
+        pad = self._handle_hit_pad()
         for name, rect in self._handle_rects().items():
             if rect.adjusted(-pad, -pad, pad, pad).contains(local_pos):
                 return name
         return None
 
+    def has_handle_at_scene_pos(self, scene_pos: QPointF) -> bool:
+        return self._handle_at(self.mapFromScene(scene_pos)) is not None
+
     def boundingRect(self) -> QRectF:
-        extra = max(24.0, self._stroke_width * 4.5) + HANDLE_SIZE
+        extra = max(24.0, self._stroke_width * 4.5, self._handle_size_scene() + self._handle_hit_pad()) + 6.0
         rect = QRectF(self._p1, self._p2).normalized()
         return rect.adjusted(-extra, -extra, extra, extra)
 
@@ -760,7 +793,7 @@ class ArrowAnnotationItem(QGraphicsItem, AnnotationMixin):
         line_path.lineTo(self._p2)
 
         stroker = QPainterPathStroker()
-        stroker.setWidth(max(16.0, float(self._stroke_width) + 12.0))
+        stroker.setWidth(max(18.0 / item_view_scale(self), float(self._stroke_width) + 12.0))
         hit = stroker.createStroke(line_path)
 
         _, _, poly, _ = self._head_metrics()
@@ -768,8 +801,9 @@ class ArrowAnnotationItem(QGraphicsItem, AnnotationMixin):
             hit.addPolygon(poly)
 
         if self.isSelected():
+            pad = self._handle_hit_pad()
             for hrect in self._handle_rects().values():
-                hit.addRect(hrect.adjusted(-4, -4, 4, 4))
+                hit.addRect(hrect.adjusted(-pad, -pad, pad, pad))
         return hit
 
     def paint(
@@ -894,12 +928,13 @@ class LineAnnotationItem(ArrowAnnotationItem):
         line_path.lineTo(self._p2)
 
         stroker = QPainterPathStroker()
-        stroker.setWidth(max(16.0, float(self._stroke_width) + 12.0))
+        stroker.setWidth(max(18.0 / item_view_scale(self), float(self._stroke_width) + 12.0))
         hit = stroker.createStroke(line_path)
 
         if self.isSelected():
+            pad = self._handle_hit_pad()
             for hrect in self._handle_rects().values():
-                hit.addRect(hrect.adjusted(-4, -4, 4, 4))
+                hit.addRect(hrect.adjusted(-pad, -pad, pad, pad))
         return hit
 
     def paint(
@@ -960,6 +995,9 @@ class TextAnnotationItem(QGraphicsTextItem, AnnotationMixin):
         self._editing = False
         self._text_before_edit = text
         self._press_positions: dict[QGraphicsItem, QPointF] = {}
+        self._resizing_font = False
+        self._resize_start_y = 0.0
+        self._resize_start_size = self._font_size
 
         self.setPos(pos)
         self._apply_font()
@@ -969,7 +1007,35 @@ class TextAnnotationItem(QGraphicsTextItem, AnnotationMixin):
             | QGraphicsItem.GraphicsItemFlag.ItemIsMovable
             | QGraphicsItem.GraphicsItemFlag.ItemIsFocusable
         )
+        self.setAcceptHoverEvents(True)
         self.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+
+    def _resize_handle_rect(self) -> QRectF:
+        hs = HANDLE_SIZE / item_view_scale(self)
+        br = super().boundingRect().bottomRight()
+        return QRectF(br.x() - hs * 0.6, br.y() - hs * 0.6, hs, hs)
+
+    def _is_on_resize_handle(self, local_pos: QPointF) -> bool:
+        if not self.isSelected() or self._editing:
+            return False
+        pad = 7.0 / item_view_scale(self)
+        return self._resize_handle_rect().adjusted(-pad, -pad, pad, pad).contains(local_pos)
+
+    def has_handle_at_scene_pos(self, scene_pos: QPointF) -> bool:
+        return self._is_on_resize_handle(self.mapFromScene(scene_pos))
+
+    def hoverMoveEvent(self, event: QGraphicsSceneHoverEvent) -> None:
+        if self._is_on_resize_handle(event.pos()):
+            self.setCursor(QCursor(Qt.CursorShape.SizeFDiagCursor))
+        elif self.isSelected() and not self._editing:
+            self.setCursor(QCursor(Qt.CursorShape.SizeAllCursor))
+        else:
+            self.unsetCursor()
+        super().hoverMoveEvent(event)
+
+    def hoverLeaveEvent(self, event: QGraphicsSceneHoverEvent) -> None:
+        self.unsetCursor()
+        super().hoverLeaveEvent(event)
 
     def _apply_font(self) -> None:
         font = QFont("Segoe UI", self._font_size, QFont.Weight.Bold)
@@ -1050,6 +1116,13 @@ class TextAnnotationItem(QGraphicsTextItem, AnnotationMixin):
 
     def mousePressEvent(self, event: QGraphicsSceneMouseEvent) -> None:
         if not self._editing and event.button() == Qt.MouseButton.LeftButton:
+            if self._is_on_resize_handle(event.pos()):
+                self._resizing_font = True
+                self._resize_start_y = event.scenePos().y()
+                self._resize_start_size = self._font_size
+                event.accept()
+                return
+
             sc = self.scene()
             self._press_positions = {}
             if sc is not None:
@@ -1060,7 +1133,27 @@ class TextAnnotationItem(QGraphicsTextItem, AnnotationMixin):
                     self._press_positions[item] = QPointF(item.pos())
         super().mousePressEvent(event)
 
+    def mouseMoveEvent(self, event: QGraphicsSceneMouseEvent) -> None:
+        if self._resizing_font:
+            dy = event.scenePos().y() - self._resize_start_y
+            new_size = max(10, min(120, int(round(self._resize_start_size + dy * 0.45))))
+            if new_size != self._font_size:
+                self.set_annotation_property("font_size", new_size)
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
     def mouseReleaseEvent(self, event: QGraphicsSceneMouseEvent) -> None:
+        if self._resizing_font:
+            self._resizing_font = False
+            old_size = self._resize_start_size
+            new_size = self._font_size
+            sc = self.scene()
+            if sc is not None and old_size != new_size and hasattr(sc, "record_property_change"):
+                sc.record_property_change(self, "font_size", old_size, new_size, "Resize Text")
+            event.accept()
+            return
+
         super().mouseReleaseEvent(event)
         if not self._editing and self._press_positions:
             moves = []
@@ -1104,6 +1197,13 @@ class TextAnnotationItem(QGraphicsTextItem, AnnotationMixin):
             painter.setPen(pen)
             painter.setBrush(QColor(15, 23, 42, 45) if self._editing else Qt.BrushStyle.NoBrush)
             painter.drawRoundedRect(rect, 4, 4)
+
+            if self.isSelected() and not self._editing:
+                handle_pen = QPen(QColor("#0284c7"), 1.5)
+                handle_pen.setCosmetic(True)
+                painter.setPen(handle_pen)
+                painter.setBrush(QBrush(QColor("#ffffff")))
+                painter.drawRect(self._resize_handle_rect())
             painter.restore()
 
         super().paint(painter, clean_opt, widget)
