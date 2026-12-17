@@ -522,6 +522,19 @@ class SnapMarkTests(unittest.TestCase):
         finally:
             g3.release()
 
+    def test_light_and_dark_theme_switching(self) -> None:
+        # Switch to Light theme
+        self.window.set_theme("light", persist=False)
+        self.assertEqual(self.window._theme, "light")
+        self.assertEqual(self.window.btn_theme.text(), "🌙 Dark")
+        self.assertEqual(self.window.view.backgroundBrush().color().name().lower(), "#e2e8f0")
+
+        # Switch back to Dark theme
+        self.window.set_theme("dark", persist=False)
+        self.assertEqual(self.window._theme, "dark")
+        self.assertEqual(self.window.btn_theme.text(), "☀ Light")
+        self.assertEqual(self.window.view.backgroundBrush().color().name().lower(), "#0f172a")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -575,6 +575,8 @@ class AnnotationView(QGraphicsView):
         self._space_panning = False
         self._pan_active = False
         self._pan_start = QPoint()
+        self._canvas_border_color = QColor("#334155")
+        self._canvas_shadow_alpha = 100
 
         self.setRenderHints(
             QPainter.RenderHint.Antialiasing
@@ -589,6 +591,12 @@ class AnnotationView(QGraphicsView):
 
         self._scene.toolChanged.connect(self._sync_cursor_and_drag_mode)
         self._sync_cursor_and_drag_mode(self._scene.tool)
+
+    def set_theme(self, bg_hex: str, border_hex: str, shadow_alpha: int = 100) -> None:
+        self._canvas_border_color = QColor(border_hex)
+        self._canvas_shadow_alpha = max(0, min(255, int(shadow_alpha)))
+        self.setBackgroundBrush(QBrush(QColor(bg_hex)))
+        self.viewport().update()
 
     @property
     def zoom_factor(self) -> float:
@@ -655,10 +663,10 @@ class AnnotationView(QGraphicsView):
         painter.save()
         # Subtle drop shadow behind the screenshot canvas
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(0, 0, 0, 100))
+        painter.setBrush(QColor(0, 0, 0, self._canvas_shadow_alpha))
         painter.drawRect(sr.translated(6, 6))
         # Crisp subtle outline framing the screenshot
-        pen = QPen(QColor("#334155"), 1.0)
+        pen = QPen(self._canvas_border_color, 1.0)
         pen.setCosmetic(True)
         painter.setPen(pen)
         painter.setBrush(Qt.BrushStyle.NoBrush)

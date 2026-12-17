@@ -59,6 +59,7 @@ from icons import (
     icon_text,
 )
 from ocr import DEFAULT_OCR_LANGUAGE, OcrResultData, OcrWorker, has_rapidocr, list_ocr_languages
+from themes import get_stylesheet, get_theme_colors
 from translator import (
     DEFAULT_TARGET_LANGUAGE,
     TARGET_LANGUAGES,
@@ -98,162 +99,6 @@ EMOJI_CATEGORIES: list[tuple[str, list[str]]] = [
     ("Work & Tech", ["📌", "🚀", "💻", "🔒", "🔑", "⚡", "💬", "🎉"]),
 ]
 
-DARK_STYLESHEET = """
-QMainWindow, QWidget {
-    background-color: #0b1120;
-    color: #e2e8f0;
-    font-family: "Segoe UI", "Inter", sans-serif;
-    font-size: 13px;
-}
-QFrame#TopBar, QFrame#StyleBar {
-    background-color: #111827;
-    border-bottom: 1px solid #1e293b;
-}
-QFrame#ToolRail {
-    background-color: #111827;
-    border-right: 1px solid #1e293b;
-}
-QFrame#OcrPanel {
-    background-color: #111827;
-    border-left: 1px solid #1e293b;
-}
-QPlainTextEdit#OcrTextEdit, QPlainTextEdit#TranslateTextEdit {
-    background-color: #0f172a;
-    color: #f1f5f9;
-    border: 1px solid #1e293b;
-    border-radius: 8px;
-    padding: 8px;
-    font-family: "Segoe UI", "Consolas", sans-serif;
-    font-size: 13px;
-}
-QFrame#Divider {
-    background-color: #1e293b;
-}
-QPushButton {
-    background-color: #1e293b;
-    color: #e2e8f0;
-    border: 1px solid #334155;
-    border-radius: 6px;
-    padding: 6px 12px;
-    font-weight: 500;
-}
-QPushButton:hover {
-    background-color: #293548;
-    border-color: #475569;
-}
-QPushButton:pressed {
-    background-color: #0f172a;
-}
-QPushButton:disabled {
-    background-color: #111827;
-    color: #475569;
-    border-color: #1e293b;
-}
-QPushButton#PrimaryButton {
-    background-color: #0284c7;
-    color: #ffffff;
-    border: 1px solid #38bdf8;
-    font-weight: 600;
-}
-QPushButton#PrimaryButton:hover {
-    background-color: #0369a1;
-}
-QPushButton#SuccessButton {
-    background-color: #059669;
-    color: #ffffff;
-    border: 1px solid #34d399;
-    font-weight: 600;
-}
-QPushButton#SuccessButton:hover {
-    background-color: #047857;
-}
-QPushButton#DangerButton {
-    background-color: #1e293b;
-    color: #fca5a5;
-    border: 1px solid #7f1d1d;
-}
-QPushButton#DangerButton:hover {
-    background-color: #7f1d1d;
-    color: #ffffff;
-}
-QToolButton.toolBtn {
-    background-color: transparent;
-    color: #cbd5e1;
-    border: 1px solid transparent;
-    border-radius: 8px;
-    padding: 5px 4px;
-    font-size: 11px;
-    font-weight: 500;
-}
-QToolButton.toolBtn:hover {
-    background-color: #1e293b;
-    color: #f8fafc;
-}
-QToolButton.toolBtn:checked {
-    background-color: #0c4a6e;
-    color: #38bdf8;
-    border: 1px solid #38bdf8;
-}
-QToolButton.toolBtn::menu-indicator {
-    image: none;
-    width: 0px;
-}
-QMenu {
-    background-color: #111827;
-    color: #e2e8f0;
-    border: 1px solid #334155;
-    border-radius: 8px;
-    padding: 4px;
-}
-QMenu::item {
-    padding: 7px 14px 7px 10px;
-    border-radius: 5px;
-}
-QMenu::item:selected {
-    background-color: #0c4a6e;
-    color: #38bdf8;
-}
-QSlider::groove:horizontal {
-    height: 5px;
-    background: #1e293b;
-    border-radius: 3px;
-}
-QSlider::sub-page:horizontal {
-    background: #38bdf8;
-    border-radius: 3px;
-}
-QSlider::handle:horizontal {
-    background: #f8fafc;
-    border: 2px solid #0284c7;
-    width: 14px;
-    height: 14px;
-    margin: -5px 0;
-    border-radius: 7px;
-}
-QComboBox {
-    background-color: #1e293b;
-    color: #e2e8f0;
-    border: 1px solid #334155;
-    border-radius: 6px;
-    padding: 4px 10px;
-}
-QComboBox QAbstractItemView {
-    background-color: #1e293b;
-    color: #e2e8f0;
-    selection-background-color: #0284c7;
-}
-QStatusBar {
-    background-color: #0f172a;
-    color: #94a3b8;
-    border-top: 1px solid #1e293b;
-}
-QFrame#WelcomeCard {
-    background-color: #111827;
-    border: 1px solid #1e293b;
-    border-radius: 16px;
-}
-"""
-
 
 class MainWindow(QMainWindow):
     """Primary desktop window orchestrating screen capture, annotation, and PNG export."""
@@ -263,7 +108,6 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"SnapMark v{APP_VERSION} — Screen Capture & Object Annotator")
         self.resize(1260, 820)
         self.setMinimumSize(940, 620)
-        self.setStyleSheet(DARK_STYLESHEET)
 
         self._app_dir = Path(__file__).resolve().parent
         self._win_icon_applied = False
@@ -305,6 +149,8 @@ class MainWindow(QMainWindow):
         self._auto_translate_enabled: bool = (
             str(self._settings.value("auto_translate_enabled", "false")).lower() == "true"
         )
+        saved_theme = str(self._settings.value("theme", "dark")).lower()
+        self._theme: str = "light" if saved_theme == "light" else "dark"
         self._global_hotkey_status: str = ""
         self._global_hotkey = GlobalHotkeyManager(self.start_region_capture)
         self._act_capture_region: QAction | None = None
@@ -319,6 +165,7 @@ class MainWindow(QMainWindow):
         self._build_shortcuts()
         self._setup_system_tray()
         self._connect_signals()
+        self.set_theme(self._theme, persist=False)
         self._apply_capture_shortcut(
             self._capture_shortcut, self._global_hotkey_enabled, persist=False, notify=False
         )
@@ -442,6 +289,11 @@ class MainWindow(QMainWindow):
         self.btn_ocr.clicked.connect(self.toggle_or_run_ocr)
         layout.addWidget(self.btn_ocr)
 
+        self.btn_theme = QPushButton("☀ Light")
+        self.btn_theme.setToolTip("Switch between Light and Dark theme")
+        self.btn_theme.clicked.connect(self.toggle_theme)
+        layout.addWidget(self.btn_theme)
+
         self.btn_update = QPushButton("Update")
         self.btn_update.setToolTip(
             f"Check GitHub for SnapMark updates (current: v{APP_VERSION})"
@@ -474,7 +326,7 @@ class MainWindow(QMainWindow):
 
         # Color swatches
         lbl_color = QLabel("Color:")
-        lbl_color.setStyleSheet("color: #94a3b8; font-weight: 600;")
+        lbl_color.setObjectName("MutedLabel")
         layout.addWidget(lbl_color)
 
         self._swatch_buttons: list[tuple[QPushButton, QColor]] = []
@@ -499,7 +351,7 @@ class MainWindow(QMainWindow):
 
         # Stroke width slider
         lbl_stroke = QLabel("Stroke:")
-        lbl_stroke.setStyleSheet("color: #94a3b8; font-weight: 600;")
+        lbl_stroke.setObjectName("MutedLabel")
         layout.addWidget(lbl_stroke)
 
         self.slider_stroke = QSlider(Qt.Orientation.Horizontal)
@@ -517,7 +369,7 @@ class MainWindow(QMainWindow):
 
         # Font size slider
         lbl_font = QLabel("Text:")
-        lbl_font.setStyleSheet("color: #94a3b8; font-weight: 600;")
+        lbl_font.setObjectName("MutedLabel")
         layout.addWidget(lbl_font)
 
         self.slider_font = QSlider(Qt.Orientation.Horizontal)
@@ -535,7 +387,7 @@ class MainWindow(QMainWindow):
 
         # Blur mode & intensity slider
         lbl_blur = QLabel("Blur:")
-        lbl_blur.setStyleSheet("color: #94a3b8; font-weight: 600;")
+        lbl_blur.setObjectName("MutedLabel")
         layout.addWidget(lbl_blur)
 
         self.combo_blur_mode = QComboBox()
@@ -638,20 +490,16 @@ class MainWindow(QMainWindow):
 
         for cat_name, emojis in EMOJI_CATEGORIES:
             lbl = QLabel(cat_name, container)
-            lbl.setStyleSheet("color: #94a3b8; font-size: 11px; font-weight: 600;")
+            lbl.setObjectName("MutedLabel")
             vbox.addWidget(lbl)
 
             grid = QGridLayout()
             grid.setSpacing(4)
             for idx, em in enumerate(emojis):
                 ebtn = QPushButton(em, container)
+                ebtn.setObjectName("EmojiCell")
                 ebtn.setFixedSize(36, 36)
                 ebtn.setCursor(Qt.CursorShape.PointingHandCursor)
-                ebtn.setStyleSheet(
-                    'QPushButton { font-family: "Segoe UI Emoji"; font-size: 18px; '
-                    "background-color: #1e293b; border: 1px solid #334155; border-radius: 6px; padding: 0; }"
-                    "QPushButton:hover { background-color: #0c4a6e; border-color: #38bdf8; }"
-                )
                 ebtn.clicked.connect(lambda _checked=False, e=em: self._select_emoji(e))
                 grid.addWidget(ebtn, idx // 8, idx % 8)
             vbox.addLayout(grid)
@@ -660,12 +508,9 @@ class MainWindow(QMainWindow):
         custom_row = QHBoxLayout()
         custom_row.setSpacing(6)
         self.edit_custom_emoji = QLineEdit(container)
+        self.edit_custom_emoji.setObjectName("CustomEmojiInput")
         self.edit_custom_emoji.setPlaceholderText("Any emoji (Win + .)")
         self.edit_custom_emoji.setMaxLength(8)
-        self.edit_custom_emoji.setStyleSheet(
-            'background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; '
-            'border-radius: 6px; padding: 4px 8px; font-family: "Segoe UI Emoji", "Segoe UI"; font-size: 13px;'
-        )
         self.edit_custom_emoji.returnPressed.connect(self._apply_custom_emoji)
         custom_row.addWidget(self.edit_custom_emoji, 1)
 
@@ -707,7 +552,7 @@ class MainWindow(QMainWindow):
         # ---- OCR Header ----
         header = QHBoxLayout()
         title = QLabel("Extracted Text (OCR)")
-        title.setStyleSheet("font-size: 14px; font-weight: 700; color: #f8fafc;")
+        title.setObjectName("SectionTitle")
         header.addWidget(title)
         header.addStretch(1)
 
@@ -737,13 +582,12 @@ class MainWindow(QMainWindow):
 
         self.chk_auto_ocr = QCheckBox("Auto-read text after every capture", panel)
         self.chk_auto_ocr.setChecked(self._auto_ocr_enabled)
-        self.chk_auto_ocr.setStyleSheet("color: #cbd5e1; font-size: 12px;")
         self.chk_auto_ocr.toggled.connect(self._on_auto_ocr_toggled)
         layout.addWidget(self.chk_auto_ocr)
 
         self.lbl_ocr_status = QLabel("Capture or open an image to extract text.")
+        self.lbl_ocr_status.setObjectName("StatusText")
         self.lbl_ocr_status.setWordWrap(True)
-        self.lbl_ocr_status.setStyleSheet("color: #94a3b8; font-size: 11px;")
         layout.addWidget(self.lbl_ocr_status)
 
         self.ocr_text_edit = QPlainTextEdit(panel)
@@ -752,8 +596,8 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.ocr_text_edit, 1)
 
         self.lbl_ocr_tip = QLabel("")
+        self.lbl_ocr_tip.setObjectName("SubtleHint")
         self.lbl_ocr_tip.setWordWrap(True)
-        self.lbl_ocr_tip.setStyleSheet("color: #64748b; font-size: 11px;")
         self.lbl_ocr_tip.setVisible(False)
         layout.addWidget(self.lbl_ocr_tip)
 
@@ -779,14 +623,13 @@ class MainWindow(QMainWindow):
         # ---- Translation Section ----
         tr_header = QHBoxLayout()
         tr_title = QLabel("Translate Text")
-        tr_title.setStyleSheet("font-size: 13px; font-weight: 700; color: #f8fafc;")
+        tr_title.setObjectName("SubSectionTitle")
         tr_header.addWidget(tr_title)
         tr_header.addStretch(1)
 
         self.chk_auto_translate = QCheckBox("Auto", panel)
         self.chk_auto_translate.setChecked(self._auto_translate_enabled)
         self.chk_auto_translate.setToolTip("Automatically translate after OCR finishes")
-        self.chk_auto_translate.setStyleSheet("color: #cbd5e1; font-size: 11px;")
         self.chk_auto_translate.toggled.connect(self._on_auto_translate_toggled)
         tr_header.addWidget(self.chk_auto_translate)
         layout.addLayout(tr_header)
@@ -810,8 +653,8 @@ class MainWindow(QMainWindow):
         layout.addLayout(tr_row)
 
         self.lbl_translate_status = QLabel("Select a target language and click Translate.")
+        self.lbl_translate_status.setObjectName("StatusText")
         self.lbl_translate_status.setWordWrap(True)
-        self.lbl_translate_status.setStyleSheet("color: #94a3b8; font-size: 11px;")
         layout.addWidget(self.lbl_translate_status)
 
         self.translate_text_edit = QPlainTextEdit(panel)
@@ -846,7 +689,7 @@ class MainWindow(QMainWindow):
         cl.setSpacing(14)
 
         title = QLabel("SnapMark Studio")
-        title.setStyleSheet("font-size: 24px; font-weight: 700; color: #f8fafc; background: transparent;")
+        title.setObjectName("HeroTitle")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         cl.addWidget(title)
 
@@ -854,9 +697,9 @@ class MainWindow(QMainWindow):
             "Native OS-level screen capture with non-destructive, object-based annotations, "
             "inline editable text, dynamic privacy blur/pixelation, and clean PNG export."
         )
+        subtitle.setObjectName("WelcomeSubtitle")
         subtitle.setWordWrap(True)
         subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        subtitle.setStyleSheet("color: #94a3b8; font-size: 13px; line-height: 1.5; background: transparent;")
         cl.addWidget(subtitle)
 
         cl.addSpacing(10)
@@ -888,8 +731,8 @@ class MainWindow(QMainWindow):
             f"Shortcuts:  V Select  •  R Rect  •  E Ellipse  •  A Arrow  •  L Line  •  T Text  •  M Emoji  •  B Blur\n"
             f"{self._capture_shortcut} Capture (customizable)  •  Ctrl+Z / Ctrl+Y Undo/Redo  •  Ctrl+C Copy  •  Ctrl+S Save"
         )
+        self.lbl_welcome_tips.setObjectName("SubtleHint")
         self.lbl_welcome_tips.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.lbl_welcome_tips.setStyleSheet("color: #64748b; font-size: 11px; background: transparent;")
         cl.addWidget(self.lbl_welcome_tips)
 
         outer.addWidget(card)
@@ -900,19 +743,19 @@ class MainWindow(QMainWindow):
         self.setStatusBar(sb)
 
         self.lbl_hint = QLabel(TOOL_HINTS[Tool.SELECT])
-        self.lbl_hint.setStyleSheet("color: #94a3b8; padding-left: 6px;")
+        self.lbl_hint.setObjectName("StatusText")
         sb.addWidget(self.lbl_hint, 1)
 
         self.lbl_dims = QLabel("No image")
-        self.lbl_dims.setStyleSheet("color: #cbd5e1; padding: 0 10px;")
+        self.lbl_dims.setObjectName("BarMetric")
         sb.addPermanentWidget(self.lbl_dims)
 
         self.lbl_count = QLabel("0 objects")
-        self.lbl_count.setStyleSheet("color: #cbd5e1; padding: 0 10px;")
+        self.lbl_count.setObjectName("BarMetric")
         sb.addPermanentWidget(self.lbl_count)
 
         self.lbl_version = QLabel(f"v{APP_VERSION}")
-        self.lbl_version.setStyleSheet("color: #64748b; padding: 0 8px;")
+        self.lbl_version.setObjectName("SubtleHint")
         sb.addPermanentWidget(self.lbl_version)
 
         # Zoom controls in status bar
@@ -1089,6 +932,55 @@ class MainWindow(QMainWindow):
             self._notify(msg, 5000)
 
         return ok, msg
+
+    def toggle_theme(self) -> None:
+        """Toggle between Dark and Light UI themes."""
+        next_theme = "light" if self._theme == "dark" else "dark"
+        self.set_theme(next_theme, persist=True)
+        self._notify(f"Switched to {'Light' if next_theme == 'light' else 'Dark'} theme")
+
+    def set_theme(self, theme: str, persist: bool = True) -> None:
+        """Apply 'dark' or 'light' theme live across window, dialogs, canvas, and tool icons."""
+        norm = "light" if str(theme).lower() == "light" else "dark"
+        self._theme = norm
+
+        qss = get_stylesheet(norm)
+        app = QApplication.instance()
+        if app is not None:
+            app.setStyleSheet(qss)
+        self.setStyleSheet(qss)
+
+        colors = get_theme_colors(norm)
+        self.view.set_theme(
+            colors["canvas_bg"],
+            colors["canvas_border"],
+            int(colors["canvas_shadow_alpha"]),
+        )
+        self._refresh_tool_icons(colors["icon"])
+        self._update_color_swatch_styles(self.scene.color)
+
+        if hasattr(self, "btn_theme"):
+            self.btn_theme.setText("🌙 Dark" if norm == "light" else "☀ Light")
+
+        if persist:
+            self._settings.setValue("theme", norm)
+            self._settings.sync()
+
+    def _refresh_tool_icons(self, icon_color: str) -> None:
+        icon_map = {
+            Tool.SELECT: icon_select(icon_color),
+            Tool.RECT: icon_rect(icon_color),
+            Tool.ELLIPSE: icon_ellipse(icon_color),
+            Tool.ARROW: icon_arrow(icon_color),
+            Tool.LINE: icon_line(icon_color),
+            Tool.TEXT: icon_text(icon_color),
+            Tool.EMOJI: icon_emoji(icon_color),
+            Tool.BLUR: icon_blur(icon_color),
+        }
+        for tool, ic in icon_map.items():
+            btn = self._tool_buttons.get(tool)
+            if btn is not None:
+                btn.setIcon(ic)
 
     def open_update_dialog(self) -> None:
         """Open the GitHub software update dialog."""

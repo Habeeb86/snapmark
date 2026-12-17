@@ -392,39 +392,30 @@ class UpdateDialog(QDialog):
         layout.setSpacing(12)
 
         self.lbl_title = QLabel(f"{APP_NAME} Update")
-        self.lbl_title.setStyleSheet("font-size: 16px; font-weight: 700; color: #f8fafc;")
+        self.lbl_title.setObjectName("DialogTitle")
         layout.addWidget(self.lbl_title)
 
         self.lbl_status = QLabel(f"Current version: v{APP_VERSION}")
         self.lbl_status.setWordWrap(True)
-        self.lbl_status.setStyleSheet("color: #cbd5e1; font-size: 13px;")
         layout.addWidget(self.lbl_status)
 
         self.notes_box = QTextBrowser(self)
+        self.notes_box.setObjectName("ReleaseNotes")
         self.notes_box.setOpenExternalLinks(True)
         self.notes_box.setFixedHeight(140)
-        self.notes_box.setStyleSheet(
-            "background-color: #0f172a; color: #cbd5e1; border: 1px solid #1e293b; "
-            "border-radius: 6px; padding: 8px; font-size: 12px;"
-        )
         layout.addWidget(self.notes_box)
 
         self.progress_bar = QProgressBar(self)
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
         self.progress_bar.setVisible(False)
-        self.progress_bar.setStyleSheet(
-            "QProgressBar { background-color: #1e293b; border: 1px solid #334155; "
-            "border-radius: 5px; text-align: center; color: #f8fafc; height: 20px; }"
-            "QProgressBar::chunk { background-color: #0284c7; border-radius: 4px; }"
-        )
         layout.addWidget(self.progress_bar)
 
         repo_lbl = QLabel(
-            f'Repository: <a href="{GITHUB_REPO_URL}" style="color:#38bdf8;">{GITHUB_REPO_URL}</a>'
+            f'Repository: <a href="{GITHUB_REPO_URL}" style="color:#0284c7;">{GITHUB_REPO_URL}</a>'
         )
+        repo_lbl.setObjectName("SubtleHint")
         repo_lbl.setOpenExternalLinks(True)
-        repo_lbl.setStyleSheet("color: #64748b; font-size: 11px;")
         layout.addWidget(repo_lbl)
 
         btn_row = QHBoxLayout()

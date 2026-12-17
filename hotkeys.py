@@ -234,7 +234,7 @@ class HotkeySettingsDialog(QDialog):
         layout.setSpacing(12)
 
         title = QLabel("Capture Region Shortcut")
-        title.setStyleSheet("font-size: 16px; font-weight: 700; color: #f8fafc;")
+        title.setObjectName("DialogTitle")
         layout.addWidget(title)
 
         desc = QLabel(
@@ -242,20 +242,16 @@ class HotkeySettingsDialog(QDialog):
             "you use it for Save As in other programs):"
         )
         desc.setWordWrap(True)
-        desc.setStyleSheet("color: #94a3b8; font-size: 12px;")
+        desc.setObjectName("StatusText")
         layout.addWidget(desc)
 
         self.key_edit = QKeySequenceEdit(QKeySequence(current_shortcut), self)
         self.key_edit.setMaximumSequenceLength(1)
-        self.key_edit.setStyleSheet(
-            "background-color: #1e293b; color: #f8fafc; border: 1px solid #38bdf8; "
-            "border-radius: 6px; padding: 8px 10px; font-size: 14px; font-weight: 600;"
-        )
         layout.addWidget(self.key_edit)
 
         # Quick presets row
         preset_lbl = QLabel("Quick Presets (no Save As conflict):")
-        preset_lbl.setStyleSheet("color: #94a3b8; font-size: 12px;")
+        preset_lbl.setObjectName("StatusText")
         layout.addWidget(preset_lbl)
 
         presets_row = QHBoxLayout()
@@ -274,13 +270,12 @@ class HotkeySettingsDialog(QDialog):
             self,
         )
         self.chk_global.setChecked(global_enabled)
-        self.chk_global.setStyleSheet("color: #e2e8f0; padding-top: 4px;")
         layout.addWidget(self.chk_global)
 
         if status_text:
             lbl_status = QLabel(status_text)
             lbl_status.setWordWrap(True)
-            lbl_status.setStyleSheet("color: #38bdf8; font-size: 11px;")
+            lbl_status.setStyleSheet("color: #0284c7; font-size: 11px;")
             layout.addWidget(lbl_status)
 
         layout.addSpacing(6)

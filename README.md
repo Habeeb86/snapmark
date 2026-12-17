@@ -34,7 +34,10 @@ A native desktop screen capture and non-destructive, object-based image annotati
    - Lives in the Windows System Tray (Notification Area `^`) with quick actions: Capture Region, Capture Full Screen, Open Window, Check for Updates, and Quit.
    - Clicking the window close button (`×`) hides SnapMark to the System Tray while keeping the app and global hotkey (`Alt+S`) running in the background. Right-click the tray icon → **Quit SnapMark** to exit completely.
 
-7. **In-App GitHub Auto-Update**
+7. **Light & Dark Theme Switching**
+   - 1-click **☀ Light / 🌙 Dark** theme toggle in the top bar that switches the entire UI, canvas backdrop, vector tool icons, OCR/Translate panel, and dialogs in real time and persists your preference.
+
+8. **In-App GitHub Auto-Update**
    - Automatically checks [`Habeeb86/snapmark`](https://github.com/Habeeb86/snapmark) on startup and via the **Update** button in the top bar.
    - Downloads the latest release (or `main` branch update), updates app files cleanly while preserving `.venv` and user settings, installs any new dependencies, and restarts automatically.
    - **Publishing an update:** bump `APP_VERSION` in `version.py`, push to `main` (and optionally create a GitHub Release tag like `v1.0.1`).
