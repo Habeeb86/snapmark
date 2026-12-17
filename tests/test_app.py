@@ -1,0 +1,270 @@
+"""
+Automated headless verification suite for SnapMark (PyQt6).
+Run with: QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -v
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from PyQt6.QtCore import QPointF, QRect, QRectF, Qt
+from PyQt6.QtGui import QColor, QImage, QPainter, QPixmap
+from PyQt6.QtWidgets import QApplication
+
+from canvas import AnnotationScene, Tool
+from capture import CropOverlay
+from commands import AddItemCommand
+from hotkeys import (
+    DEFAULT_CAPTURE_SHORTCUT,
+    MOD_ALT,
+    MOD_CONTROL,
+    MOD_SHIFT,
+    parse_sequence_for_win32,
+)
+from items import (
+    ArrowAnnotationItem,
+    BlurAnnotationItem,
+    EllipseAnnotationItem,
+    RectAnnotationItem,
+    TextAnnotationItem,
+)
+from main_window import MainWindow
+from updater import (
+    apply_update_from_zip,
+    extract_version_from_source,
+    is_newer_version,
+    parse_version,
+)
+from version import APP_VERSION, GITHUB_OWNER, GITHUB_REPO
+
+
+def make_split_test_pixmap(width: int = 400, height: int = 300) -> QPixmap:
+    """Create a synthetic test image: left half solid red, right half solid blue."""
+    img = QImage(width, height, QImage.Format.Format_ARGB32)
+    painter = QPainter(img)
+    painter.fillRect(0, 0, width // 2, height, QColor(220, 30, 30))
+    painter.fillRect(width // 2, 0, width - width // 2, height, QColor(30, 60, 220))
+    painter.end()
+    return QPixmap.fromImage(img)
+
+
+class SnapMarkTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self) -> None:
+        self.window = MainWindow()
+        self.scene: AnnotationScene = self.window.scene
+        self.window.load_pixmap(make_split_test_pixmap(400, 300))
+
+    def tearDown(self) -> None:
+        self.window.close()
+
+    def test_shapes_are_independent_objects_and_transparent_fill(self) -> None:
+        rect_item = RectAnnotationItem(QRectF(20, 20, 120, 80), QColor("#22c55e"), 4)
+        ellipse_item = EllipseAnnotationItem(QRectF(220, 40, 100, 100), QColor("#eab308"), 4)
+        arrow_item = ArrowAnnotationItem(QPointF(50, 200), QPointF(260, 220), QColor("#ffffff"), 5)
+
+        self.scene.undo_stack.push(AddItemCommand(self.scene, rect_item, "Add Rect"))
+        self.scene.undo_stack.push(AddItemCommand(self.scene, ellipse_item, "Add Ellipse"))
+        self.scene.undo_stack.push(AddItemCommand(self.scene, arrow_item, "Add Arrow"))
+
+        self.assertEqual(len(self.scene.annotation_items()), 3)
+
+        # Render clean image and verify interior of rectangle still shows underlying red screenshot
+        rendered = self.scene.render_clean_image()
+        center_px = rendered.pixelColor(80, 60)
+        self.assertGreater(center_px.red(), 200)
+        self.assertLess(center_px.green(), 60)
+
+        # Verify border of rectangle has green stroke
+        border_px = rendered.pixelColor(20, 60)
+        self.assertGreater(border_px.green(), 150)
+
+    def test_dynamic_blur_recalculates_on_move_resize_and_mode_switch(self) -> None:
+        # Place blur box inside the RED left half
+        blur = BlurAnnotationItem(QRectF(30, 30, 80, 80), blur_intensity=10, blur_mode="pixelate")
+        self.scene.undo_stack.push(AddItemCommand(self.scene, blur, "Add Blur"))
+
+        img1 = self.scene.render_clean_image()
+        px_red_zone = img1.pixelColor(70, 70)
+        self.assertGreater(px_red_zone.red(), 180)
+        self.assertLess(px_red_zone.blue(), 60)
+
+        # Move the blur box into the BLUE right half — must dynamically sample blue pixels!
+        blur.setPos(QPointF(260, 30))
+        img2 = self.scene.render_clean_image()
+        px_blue_zone = img2.pixelColor(300, 70)
+        self.assertGreater(px_blue_zone.blue(), 180)
+        self.assertLess(px_blue_zone.red(), 60)
+
+        # Resize across the red/blue boundary and switch to Gaussian blur
+        blur.set_scene_rect(QRectF(160, 40, 80, 80))
+        blur.set_annotation_property("blur_mode", "gaussian")
+        blur.set_annotation_property("blur_intensity", 16)
+        img3 = self.scene.render_clean_image()
+        # Seam at x=200 should now be smoothly blended (both red and blue channels present)
+        seam_px = img3.pixelColor(200, 80)
+        self.assertGreater(seam_px.red(), 60)
+        self.assertGreater(seam_px.blue(), 60)
+
+    def test_text_editing_and_undo_redo_and_clear_all(self) -> None:
+        text_item = TextAnnotationItem(
+            pos=QPointF(40, 120),
+            color=QColor("#ffffff"),
+            font_size=24,
+            text="Initial Note",
+            is_new=True,
+        )
+        self.scene.addItem(text_item)
+        text_item.begin_editing()
+        self.assertTrue(text_item.is_editing)
+        text_item.setPlainText("Updated Note")
+        text_item.finish_editing()
+        self.assertFalse(text_item.is_editing)
+        self.assertEqual(len(self.scene.annotation_items()), 1)
+
+        # Re-edit existing text
+        text_item.begin_editing()
+        text_item.setPlainText("Final Note")
+        text_item.finish_editing()
+        self.assertEqual(text_item.toPlainText(), "Final Note")
+
+        # Undo text edit -> back to "Updated Note"
+        self.scene.undo_stack.undo()
+        self.assertEqual(text_item.toPlainText(), "Updated Note")
+
+        # Redo -> "Final Note"
+        self.scene.undo_stack.redo()
+        self.assertEqual(text_item.toPlainText(), "Final Note")
+
+        # Clear all -> 0 items; undo clear all -> restored!
+        self.scene.clear_all_annotations()
+        self.assertEqual(len(self.scene.annotation_items()), 0)
+        self.scene.undo_stack.undo()
+        self.assertEqual(len(self.scene.annotation_items()), 1)
+
+    def test_export_deselects_handles_and_copies_png_to_clipboard(self) -> None:
+        rect_item = RectAnnotationItem(QRectF(20, 20, 100, 80), QColor("#ef4444"), 4)
+        self.scene.undo_stack.push(AddItemCommand(self.scene, rect_item, "Add Rect"))
+        rect_item.setSelected(True)
+        self.assertEqual(len(self.scene.selectedItems()), 1)
+
+        # Export via copy_to_clipboard must auto-deselect active bounding boxes/handles
+        ok = self.window.copy_to_clipboard()
+        self.assertTrue(ok)
+        self.assertEqual(len(self.scene.selectedItems()), 0)
+
+        # Verify clipboard received PNG bytes and valid image
+        clipboard = QApplication.clipboard()
+        mime = clipboard.mimeData()
+        self.assertTrue(mime.hasImage())
+        self.assertTrue(mime.hasFormat("image/png"))
+        png_bytes = bytes(mime.data("image/png"))
+        self.assertTrue(png_bytes.startswith(b"\x89PNG\r\n\x1a\n"))
+
+        # Verify timestamped filename format
+        fname = self.window.default_export_filename()
+        self.assertRegex(fname, r"^screenshot_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.png$")
+
+    def test_delete_selected_and_undo(self) -> None:
+        r1 = RectAnnotationItem(QRectF(10, 10, 60, 60), QColor("#ef4444"), 3)
+        r2 = EllipseAnnotationItem(QRectF(90, 10, 60, 60), QColor("#38bdf8"), 3)
+        self.scene.undo_stack.push(AddItemCommand(self.scene, r1, "Add R1"))
+        self.scene.undo_stack.push(AddItemCommand(self.scene, r2, "Add R2"))
+
+        r1.setSelected(True)
+        deleted = self.scene.delete_selected()
+        self.assertTrue(deleted)
+        self.assertEqual(len(self.scene.annotation_items()), 1)
+
+        self.scene.undo_stack.undo()
+        self.assertEqual(len(self.scene.annotation_items()), 2)
+
+    def test_crop_overlay_hidpi_mapping(self) -> None:
+        # Simulate 2x HiDPI desktop (logical 200x150 -> physical 400x300)
+        desktop = make_split_test_pixmap(400, 300)
+        desktop.setDevicePixelRatio(2.0)
+        overlay = CropOverlay(desktop, QRect(0, 0, 200, 150), dpr=2.0)
+
+        phys = overlay._logical_to_physical_rect(QRect(10, 20, 50, 40))
+        self.assertEqual(phys, QRect(20, 40, 100, 80))
+
+        # Verify QPixmap.copy(phys) returns exact physical pixel dimensions
+        cropped = desktop.copy(phys)
+        cropped.setDevicePixelRatio(1.0)
+        self.assertEqual(cropped.width(), 100)
+        self.assertEqual(cropped.height(), 80)
+        overlay.close()
+
+    def test_customizable_capture_shortcut_and_win32_parsing(self) -> None:
+        # Default should be a 2-key shortcut (not Ctrl+Shift+S Save As)
+        self.assertEqual(DEFAULT_CAPTURE_SHORTCUT, "Alt+S")
+
+        # Verify Win32 modifier & VK code mapping for 2-key & 1-key hotkeys
+        self.assertEqual(parse_sequence_for_win32("Alt+S"), (MOD_ALT, 0x53))
+        self.assertEqual(parse_sequence_for_win32("Alt+A"), (MOD_ALT, 0x41))
+        self.assertEqual(parse_sequence_for_win32("Alt+Q"), (MOD_ALT, 0x51))
+        self.assertEqual(parse_sequence_for_win32("F9"), (0, 0x78))
+
+        # Verify changing shortcut updates button label & QAction without error
+        self.window._apply_capture_shortcut("Alt+A", global_enabled=False, persist=False, notify=False)
+        self.assertEqual(self.window.btn_shortcut.text(), "Hotkey: Alt+A")
+        self.assertEqual(
+            self.window._act_capture_region.shortcut().toString(),
+            "Alt+A",
+        )
+
+    def test_updater_version_comparison_and_safe_zip_apply(self) -> None:
+        self.assertEqual(GITHUB_OWNER, "Habeeb86")
+        self.assertEqual(GITHUB_REPO, "snapmark")
+        self.assertEqual(parse_version("v1.2.3"), (1, 2, 3))
+        self.assertTrue(is_newer_version("1.0.1", "1.0.0"))
+        self.assertTrue(is_newer_version("v1.2.0", "1.1.9"))
+        self.assertFalse(is_newer_version("1.0.0", "1.0.0"))
+        self.assertFalse(is_newer_version("0.9.9", "1.0.0"))
+        self.assertEqual(extract_version_from_source('APP_VERSION = "2.1.0"\n'), "2.1.0")
+
+        # Verify in-place zip update replaces app files while preserving .venv
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            app_dir = root / "installed_app"
+            (app_dir / ".venv").mkdir(parents=True)
+            (app_dir / ".venv" / "marker.txt").write_text("keep-me", encoding="utf-8")
+            (app_dir / "main.py").write_text("# old main", encoding="utf-8")
+            (app_dir / "version.py").write_text('APP_VERSION = "1.0.0"\n', encoding="utf-8")
+
+            upd_zip = root / "update.zip"
+            with zipfile.ZipFile(upd_zip, "w") as zf:
+                zf.writestr("snapmark-main/main.py", "# new main")
+                zf.writestr("snapmark-main/version.py", 'APP_VERSION = "1.1.0"\n')
+                zf.writestr("snapmark-main/.venv/bad.txt", "should-not-copy")
+
+            updated = apply_update_from_zip(upd_zip, app_dir)
+            self.assertIn("main.py", updated)
+            self.assertIn("version.py", updated)
+            self.assertEqual((app_dir / "main.py").read_text(encoding="utf-8"), "# new main")
+            self.assertEqual(
+                extract_version_from_source((app_dir / "version.py").read_text(encoding="utf-8")),
+                "1.1.0",
+            )
+            # .venv preserved and untouched
+            self.assertEqual((app_dir / ".venv" / "marker.txt").read_text(encoding="utf-8"), "keep-me")
+            self.assertFalse((app_dir / ".venv" / "bad.txt").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
