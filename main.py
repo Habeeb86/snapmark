@@ -22,6 +22,8 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("SnapMark")
     app.setOrganizationName("SnapMark")
+    # Keep app alive in System Tray when the user closes the window
+    app.setQuitOnLastWindowClosed(False)
 
     icon_path = Path(__file__).resolve().parent / "snapmark.ico"
     if icon_path.exists():

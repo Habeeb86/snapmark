@@ -10,10 +10,11 @@ from pathlib import Path
 from typing import Any
 
 from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QMimeData, QSettings, Qt, QTimer
-from PyQt6.QtGui import QAction, QCloseEvent, QColor, QImage, QKeyEvent, QKeySequence, QPixmap
+from PyQt6.QtGui import QAction, QCloseEvent, QColor, QIcon, QImage, QKeyEvent, QKeySequence, QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
     QButtonGroup,
+    QCheckBox,
     QColorDialog,
     QComboBox,
     QFileDialog,
@@ -21,11 +22,14 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMenu,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
     QSlider,
     QStackedWidget,
     QStatusBar,
+    QSystemTrayIcon,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -44,6 +48,7 @@ from icons import (
     icon_select,
     icon_text,
 )
+from ocr import OcrResultData, OcrWorker, list_ocr_languages
 from updater import UpdateCheckWorker, UpdateDialog, UpdateInfo
 from version import APP_VERSION
 
@@ -82,6 +87,19 @@ QFrame#TopBar, QFrame#StyleBar {
 QFrame#ToolRail {
     background-color: #111827;
     border-right: 1px solid #1e293b;
+}
+QFrame#OcrPanel {
+    background-color: #111827;
+    border-left: 1px solid #1e293b;
+}
+QPlainTextEdit#OcrTextEdit {
+    background-color: #0f172a;
+    color: #f1f5f9;
+    border: 1px solid #1e293b;
+    border-radius: 8px;
+    padding: 8px;
+    font-family: "Segoe UI", "Consolas", sans-serif;
+    font-size: 13px;
 }
 QFrame#Divider {
     background-color: #1e293b;
@@ -209,8 +227,13 @@ class MainWindow(QMainWindow):
         self._syncing_controls = False
         self._latest_update_info: UpdateInfo | None = None
         self._bg_update_worker: UpdateCheckWorker | None = None
+        self._ocr_worker: OcrWorker | None = None
+        self._force_quit = False
+        self._tray_notified_once = False
+        self._tray: QSystemTrayIcon | None = None
+        self._tray_act_capture: QAction | None = None
 
-        # Shortcut settings (persisted via QSettings) + Global Windows Hotkey
+        # Shortcut & OCR settings (persisted via QSettings) + Global Windows Hotkey
         self._settings = QSettings("SnapMark", "SnapMark")
         self._capture_shortcut: str = str(
             self._settings.value("capture_shortcut", DEFAULT_CAPTURE_SHORTCUT)
@@ -218,6 +241,10 @@ class MainWindow(QMainWindow):
         self._global_hotkey_enabled: bool = (
             str(self._settings.value("global_hotkey_enabled", "true")).lower() == "true"
         )
+        self._auto_ocr_enabled: bool = (
+            str(self._settings.value("auto_ocr_enabled", "true")).lower() == "true"
+        )
+        self._ocr_language: str = str(self._settings.value("ocr_language", "auto"))
         self._global_hotkey_status: str = ""
         self._global_hotkey = GlobalHotkeyManager(self.start_region_capture)
         self._act_capture_region: QAction | None = None
@@ -230,14 +257,20 @@ class MainWindow(QMainWindow):
 
         self._build_ui()
         self._build_shortcuts()
+        self._setup_system_tray()
         self._connect_signals()
         self._apply_capture_shortcut(
             self._capture_shortcut, self._global_hotkey_enabled, persist=False, notify=False
         )
         self._refresh_action_states()
 
-        # Silent background check for GitHub updates ~2.5s after launch (skip in headless tests)
+        app = QApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(self._cleanup_resources)
+
+        # Silent background check for GitHub updates & OCR languages (skip in headless tests)
         if os.environ.get("QT_QPA_PLATFORM", "").lower() != "offscreen":
+            QTimer.singleShot(800, self._populate_ocr_languages)
             QTimer.singleShot(2500, self._check_updates_in_background)
 
     # =========================================================================
@@ -265,6 +298,10 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.view)
         self.stack.setCurrentIndex(0)
         body_layout.addWidget(self.stack, 1)
+
+        self.ocr_panel = self._build_ocr_panel()
+        self.ocr_panel.setVisible(False)
+        body_layout.addWidget(self.ocr_panel)
 
         root_layout.addWidget(body, 1)
         self.setCentralWidget(root)
@@ -337,6 +374,11 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.btn_clear_all)
 
         layout.addStretch(1)
+
+        self.btn_ocr = QPushButton("Extract Text")
+        self.btn_ocr.setToolTip("Read text from the captured image using OCR (Ctrl+E)")
+        self.btn_ocr.clicked.connect(self.toggle_or_run_ocr)
+        layout.addWidget(self.btn_ocr)
 
         self.btn_update = QPushButton("Update")
         self.btn_update.setToolTip(
@@ -506,6 +548,82 @@ class MainWindow(QMainWindow):
         layout.addStretch(1)
         return rail
 
+    def _build_ocr_panel(self) -> QFrame:
+        panel = QFrame(self)
+        panel.setObjectName("OcrPanel")
+        panel.setFixedWidth(320)
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(8)
+
+        # Header row
+        header = QHBoxLayout()
+        title = QLabel("Extracted Text (OCR)")
+        title.setStyleSheet("font-size: 14px; font-weight: 700; color: #f8fafc;")
+        header.addWidget(title)
+        header.addStretch(1)
+
+        btn_hide = QPushButton("×")
+        btn_hide.setFixedSize(26, 26)
+        btn_hide.setStyleSheet("padding: 0; font-size: 16px; font-weight: 700;")
+        btn_hide.setToolTip("Hide OCR panel")
+        btn_hide.clicked.connect(lambda: self.ocr_panel.setVisible(False))
+        header.addWidget(btn_hide)
+        layout.addLayout(header)
+
+        # Language & Re-scan row
+        lang_row = QHBoxLayout()
+        lang_row.setSpacing(6)
+        self.combo_ocr_lang = QComboBox(panel)
+        self.combo_ocr_lang.addItem("Auto (Windows OCR)", "auto")
+        self.combo_ocr_lang.setToolTip("Choose OCR recognition language")
+        self.combo_ocr_lang.currentIndexChanged.connect(self._on_ocr_lang_changed)
+        lang_row.addWidget(self.combo_ocr_lang, 1)
+
+        self.btn_ocr_rescan = QPushButton("Scan", panel)
+        self.btn_ocr_rescan.setObjectName("PrimaryButton")
+        self.btn_ocr_rescan.setToolTip("Run OCR on the captured image now")
+        self.btn_ocr_rescan.clicked.connect(self.run_ocr)
+        lang_row.addWidget(self.btn_ocr_rescan)
+        layout.addLayout(lang_row)
+
+        self.chk_auto_ocr = QCheckBox("Auto-read text after every capture", panel)
+        self.chk_auto_ocr.setChecked(self._auto_ocr_enabled)
+        self.chk_auto_ocr.setStyleSheet("color: #cbd5e1; font-size: 12px;")
+        self.chk_auto_ocr.toggled.connect(self._on_auto_ocr_toggled)
+        layout.addWidget(self.chk_auto_ocr)
+
+        self.lbl_ocr_status = QLabel("Capture or open an image to extract text.")
+        self.lbl_ocr_status.setWordWrap(True)
+        self.lbl_ocr_status.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        layout.addWidget(self.lbl_ocr_status)
+
+        self.ocr_text_edit = QPlainTextEdit(panel)
+        self.ocr_text_edit.setObjectName("OcrTextEdit")
+        self.ocr_text_edit.setPlaceholderText("Extracted text from your screenshot will appear here...")
+        layout.addWidget(self.ocr_text_edit, 1)
+
+        self.lbl_ocr_tip = QLabel("")
+        self.lbl_ocr_tip.setWordWrap(True)
+        self.lbl_ocr_tip.setStyleSheet("color: #64748b; font-size: 11px;")
+        self.lbl_ocr_tip.setVisible(False)
+        layout.addWidget(self.lbl_ocr_tip)
+
+        # Copy & Save .txt actions
+        act_row = QHBoxLayout()
+        act_row.setSpacing(8)
+        self.btn_ocr_copy = QPushButton("Copy Text", panel)
+        self.btn_ocr_copy.clicked.connect(self.copy_ocr_text)
+        act_row.addWidget(self.btn_ocr_copy, 1)
+
+        self.btn_ocr_save = QPushButton("Save .txt…", panel)
+        self.btn_ocr_save.setObjectName("SuccessButton")
+        self.btn_ocr_save.clicked.connect(self.save_ocr_text)
+        act_row.addWidget(self.btn_ocr_save, 1)
+        layout.addLayout(act_row)
+
+        return panel
+
     def _build_welcome_page(self) -> QWidget:
         page = QWidget(self)
         outer = QVBoxLayout(page)
@@ -634,6 +752,7 @@ class MainWindow(QMainWindow):
 
         self._act_capture_region = add_act(self._capture_shortcut, self.start_region_capture)
         add_act("Ctrl+O", self.open_image_file)
+        add_act("Ctrl+E", self.toggle_or_run_ocr)
         add_act("Ctrl+S", self.save_png)
         add_act("Ctrl+Z", self._safe_undo)
         add_act("Ctrl+Y", self._safe_redo)
@@ -715,6 +834,10 @@ class MainWindow(QMainWindow):
         self.btn_capture_region.setToolTip(
             f"Capture a custom region of your screen ({cleaned})"
         )
+        if self._tray is not None:
+            self._tray.setToolTip(f"SnapMark v{APP_VERSION} — Press {cleaned} to capture")
+        if self._tray_act_capture is not None:
+            self._tray_act_capture.setText(f"Capture Region ({cleaned})")
         self.lbl_welcome_tips.setText(
             f"Shortcuts:  V Select  •  R Rect  •  E Ellipse  •  A Arrow  •  T Text  •  B Blur\n"
             f"{cleaned} Capture (customizable)  •  Ctrl+Z / Ctrl+Y Undo/Redo  •  Ctrl+C Copy  •  Ctrl+S Save"
@@ -761,10 +884,22 @@ class MainWindow(QMainWindow):
             self._notify(f"New SnapMark update v{info.latest_version} is available — click Update!", 6000)
 
     def closeEvent(self, event: QCloseEvent) -> None:
-        self._global_hotkey.cleanup()
-        if self._bg_update_worker is not None and self._bg_update_worker.isRunning():
-            self._bg_update_worker.quit()
-            self._bg_update_worker.wait(500)
+        # Close window to Windows System Tray so SnapMark & global hotkey keep running
+        if not self._force_quit and self._tray is not None and self._tray.isVisible():
+            event.ignore()
+            self.hide()
+            if not self._tray_notified_once:
+                self._tray_notified_once = True
+                self._tray.showMessage(
+                    "SnapMark is running in the background",
+                    f"Press {self._capture_shortcut} anytime to capture. "
+                    "Right-click the SnapMark icon in the System Tray to Quit.",
+                    QSystemTrayIcon.MessageIcon.Information,
+                    3500,
+                )
+            return
+
+        self._cleanup_resources()
         super().closeEvent(event)
 
     def _launch_crop_overlay(self) -> None:
@@ -836,6 +971,218 @@ class MainWindow(QMainWindow):
         self.lbl_dims.setText(f"{pixmap.width()} × {pixmap.height()} px")
         self._refresh_action_states()
         QTimer.singleShot(0, self.view.zoom_fit)
+
+        # Auto-extract text from the newly captured/opened image when enabled
+        if (
+            self._auto_ocr_enabled
+            and os.environ.get("QT_QPA_PLATFORM", "").lower() != "offscreen"
+        ):
+            self.ocr_panel.setVisible(True)
+            self.run_ocr()
+
+    # =========================================================================
+    # OCR (Extract Text from Captured Image)
+    # =========================================================================
+
+    def _populate_ocr_languages(self) -> None:
+        langs = list_ocr_languages()
+        self.combo_ocr_lang.blockSignals(True)
+        self.combo_ocr_lang.clear()
+        self.combo_ocr_lang.addItem("Auto (Windows OCR)", "auto")
+        has_thai = False
+        for entry in langs:
+            tag = str(entry.get("tag", ""))
+            name = str(entry.get("name", tag))
+            if tag:
+                self.combo_ocr_lang.addItem(f"{name} ({tag})", tag)
+                if tag.lower().startswith("th"):
+                    has_thai = True
+        idx = self.combo_ocr_lang.findData(self._ocr_language)
+        self.combo_ocr_lang.setCurrentIndex(idx if idx >= 0 else 0)
+        self.combo_ocr_lang.blockSignals(False)
+
+        if not has_thai:
+            self.lbl_ocr_tip.setText(
+                "Tip: To read Thai text too, add Thai in Windows Settings → Time & Language → Language."
+            )
+            self.lbl_ocr_tip.setVisible(True)
+        else:
+            self.lbl_ocr_tip.setVisible(False)
+
+    def _on_ocr_lang_changed(self, _index: int) -> None:
+        lang = str(self.combo_ocr_lang.currentData() or "auto")
+        self._ocr_language = lang
+        self._settings.setValue("ocr_language", lang)
+
+    def _on_auto_ocr_toggled(self, checked: bool) -> None:
+        self._auto_ocr_enabled = bool(checked)
+        self._settings.setValue("auto_ocr_enabled", "true" if checked else "false")
+
+    def toggle_or_run_ocr(self) -> None:
+        """Show OCR panel and run text extraction if an image is loaded."""
+        if not self.ocr_panel.isVisible():
+            self.ocr_panel.setVisible(True)
+            if self.scene.has_image():
+                self.run_ocr()
+        else:
+            if self.scene.has_image() and not self.ocr_text_edit.toPlainText().strip():
+                self.run_ocr()
+            else:
+                self.ocr_panel.setVisible(False)
+
+    def run_ocr(self) -> None:
+        """Start background OCR on the captured base screenshot."""
+        if not self.scene.has_image():
+            self.lbl_ocr_status.setText("No image loaded. Capture or open an image first.")
+            return
+
+        if self._ocr_worker is not None and self._ocr_worker.isRunning():
+            return
+
+        self.ocr_panel.setVisible(True)
+        self.btn_ocr_rescan.setEnabled(False)
+        self.lbl_ocr_status.setText("Reading text from screenshot...")
+
+        lang = str(self.combo_ocr_lang.currentData() or self._ocr_language or "auto")
+        self._ocr_worker = OcrWorker(self.scene.base_image, language_tag=lang, parent=self)
+        self._ocr_worker.finishedOk.connect(self._on_ocr_finished)
+        self._ocr_worker.failed.connect(self._on_ocr_failed)
+        self._ocr_worker.start()
+
+    def _on_ocr_finished(self, result: OcrResultData) -> None:
+        self.btn_ocr_rescan.setEnabled(True)
+        self.ocr_text_edit.setPlainText(result.text)
+        line_count = len([ln for ln in result.lines if ln.strip()])
+        if result.text.strip():
+            self.lbl_ocr_status.setText(
+                f"Detected {line_count} line(s) • Language: {result.language}"
+            )
+            self._notify(f"Extracted {line_count} line(s) of text ({result.language})")
+        else:
+            self.lbl_ocr_status.setText(
+                f"No text detected (Language: {result.language})."
+            )
+
+    def _on_ocr_failed(self, err: str) -> None:
+        self.btn_ocr_rescan.setEnabled(True)
+        self.lbl_ocr_status.setText(f"OCR error: {err}")
+
+    def copy_ocr_text(self) -> bool:
+        text = self.ocr_text_edit.toPlainText()
+        if not text.strip():
+            self._notify("No extracted text to copy")
+            return False
+        cb = QApplication.clipboard()
+        if cb is None:
+            return False
+        cb.setText(text)
+        self._notify("Copied extracted text to clipboard")
+        return True
+
+    def default_ocr_filename(self) -> str:
+        stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+        return f"ocr_text_{stamp}.txt"
+
+    def save_ocr_text(self) -> bool:
+        text = self.ocr_text_edit.toPlainText()
+        if not text.strip():
+            self._notify("No extracted text to save")
+            return False
+
+        default_dir = Path(self._last_save_dir)
+        if not default_dir.exists():
+            default_dir = Path.home()
+        suggested = str(default_dir / self.default_ocr_filename())
+
+        file_path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Save Extracted Text",
+            suggested,
+            "Text File (*.txt);;All Files (*)",
+        )
+        if not file_path:
+            return False
+        if not file_path.lower().endswith(".txt"):
+            file_path += ".txt"
+
+        try:
+            Path(file_path).write_text(text, encoding="utf-8")
+        except OSError as exc:
+            QMessageBox.critical(self, "Save Failed", f"Could not save text file:\n{exc}")
+            return False
+
+        self._last_save_dir = str(Path(file_path).parent)
+        self._notify(f"Saved {Path(file_path).name}")
+        return True
+
+    # =========================================================================
+    # System Tray Icon & Background Mode (Close Window -> Stay Alive in Tray)
+    # =========================================================================
+
+    def _setup_system_tray(self) -> None:
+        if os.environ.get("QT_QPA_PLATFORM", "").lower() == "offscreen":
+            return
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            return
+
+        icon_path = self._app_dir / "snapmark.ico"
+        tray_icon = QIcon(str(icon_path)) if icon_path.exists() else icon_crop("#38bdf8")
+
+        self._tray = QSystemTrayIcon(tray_icon, self)
+        self._tray.setToolTip(
+            f"SnapMark v{APP_VERSION} — Press {self._capture_shortcut} to capture"
+        )
+
+        menu = QMenu(self)
+        self._tray_act_capture = menu.addAction(
+            f"Capture Region ({self._capture_shortcut})", self.start_region_capture
+        )
+        menu.addAction("Capture Full Screen", self.capture_full_screen)
+        menu.addSeparator()
+        menu.addAction("Open SnapMark Window", self.restore_from_tray)
+        menu.addAction("Check for Updates…", self._open_update_from_tray)
+        menu.addSeparator()
+        menu.addAction("Quit SnapMark", self.quit_application)
+
+        self._tray.setContextMenu(menu)
+        self._tray.activated.connect(self._on_tray_activated)
+        self._tray.show()
+
+    def _on_tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
+        if reason in (
+            QSystemTrayIcon.ActivationReason.Trigger,
+            QSystemTrayIcon.ActivationReason.DoubleClick,
+        ):
+            self.restore_from_tray()
+
+    def restore_from_tray(self) -> None:
+        """Bring SnapMark back from the Windows System Tray."""
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def _open_update_from_tray(self) -> None:
+        self.restore_from_tray()
+        self.open_update_dialog()
+
+    def quit_application(self) -> None:
+        """Fully terminate SnapMark (called from System Tray -> Quit)."""
+        self._force_quit = True
+        self._cleanup_resources()
+        app = QApplication.instance()
+        if app is not None:
+            app.quit()
+
+    def _cleanup_resources(self) -> None:
+        self._global_hotkey.cleanup()
+        if self._tray is not None:
+            self._tray.hide()
+        if self._bg_update_worker is not None and self._bg_update_worker.isRunning():
+            self._bg_update_worker.quit()
+            self._bg_update_worker.wait(500)
+        if self._ocr_worker is not None and self._ocr_worker.isRunning():
+            self._ocr_worker.quit()
+            self._ocr_worker.wait(500)
 
     # =========================================================================
     # Styling & Slider Sync (with smooth Undo grouping)
@@ -1025,7 +1372,13 @@ class MainWindow(QMainWindow):
     # Safe Shortcut & State Handlers
     # =========================================================================
 
+    def _is_ocr_text_focused(self) -> bool:
+        return hasattr(self, "ocr_text_edit") and self.ocr_text_edit.hasFocus()
+
     def _safe_undo(self) -> None:
+        if self._is_ocr_text_focused():
+            self.ocr_text_edit.undo()
+            return
         editor = self.scene.active_text_editor()
         if editor is not None:
             editor.document().undo()
@@ -1033,6 +1386,9 @@ class MainWindow(QMainWindow):
         self.scene.undo_stack.undo()
 
     def _safe_redo(self) -> None:
+        if self._is_ocr_text_focused():
+            self.ocr_text_edit.redo()
+            return
         editor = self.scene.active_text_editor()
         if editor is not None:
             editor.document().redo()
@@ -1040,6 +1396,9 @@ class MainWindow(QMainWindow):
         self.scene.undo_stack.redo()
 
     def _safe_copy(self) -> None:
+        if self._is_ocr_text_focused():
+            self.ocr_text_edit.copy()
+            return
         editor = self.scene.active_text_editor()
         if editor is not None:
             selected_text = editor.textCursor().selectedText()
@@ -1050,9 +1409,10 @@ class MainWindow(QMainWindow):
             self.copy_to_clipboard()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
-        # Single-key tool switching only when NOT editing inline text and no modifier keys held
+        # Single-key tool switching only when NOT typing in inline text or OCR text box
         if (
-            self.scene.active_text_editor() is None
+            not self._is_ocr_text_focused()
+            and self.scene.active_text_editor() is None
             and event.modifiers() == Qt.KeyboardModifier.NoModifier
         ):
             key_map = {
@@ -1095,6 +1455,10 @@ class MainWindow(QMainWindow):
         self.btn_clear_all.setEnabled(has_img and has_objs)
         self.btn_copy_png.setEnabled(has_img)
         self.btn_save_png.setEnabled(has_img)
+        if hasattr(self, "btn_ocr"):
+            self.btn_ocr.setEnabled(has_img)
+        if hasattr(self, "btn_ocr_rescan"):
+            self.btn_ocr_rescan.setEnabled(has_img)
 
     def _notify(self, message: str, duration_ms: int = 3500) -> None:
         self.statusBar().showMessage(message, duration_ms)

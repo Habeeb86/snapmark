@@ -41,6 +41,7 @@ from items import (
     TextAnnotationItem,
 )
 from main_window import MainWindow
+from ocr import OcrResultData
 from updater import (
     apply_update_from_zip,
     extract_version_from_source,
@@ -264,6 +265,60 @@ class SnapMarkTests(unittest.TestCase):
             # .venv preserved and untouched
             self.assertEqual((app_dir / ".venv" / "marker.txt").read_text(encoding="utf-8"), "keep-me")
             self.assertFalse((app_dir / ".venv" / "bad.txt").exists())
+
+    def test_ocr_panel_display_copy_and_filename(self) -> None:
+        sample = OcrResultData(
+            text="Line 1: SnapMark\nLine 2: Hello",
+            lines=["Line 1: SnapMark", "Line 2: Hello"],
+            language="en-US",
+            available_languages=[{"tag": "en-US", "name": "English (United States)"}],
+        )
+        self.window.ocr_panel.setVisible(True)
+        self.window._on_ocr_finished(sample)
+
+        self.assertEqual(self.window.ocr_text_edit.toPlainText(), sample.text)
+        self.assertIn("2 line(s)", self.window.lbl_ocr_status.text())
+        self.assertTrue(self.window.copy_ocr_text())
+        self.assertEqual(QApplication.clipboard().text(), sample.text)
+        self.assertRegex(
+            self.window.default_ocr_filename(),
+            r"^ocr_text_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.txt$",
+        )
+
+    def test_close_to_tray_hides_window_instead_of_quitting(self) -> None:
+        from PyQt6.QtGui import QCloseEvent
+
+        class DummyTray:
+            def __init__(self) -> None:
+                self.messages: list[tuple[str, str]] = []
+                self.hidden = False
+
+            def isVisible(self) -> bool:
+                return not self.hidden
+
+            def showMessage(self, title: str, msg: str, *_args) -> None:
+                self.messages.append((title, msg))
+
+            def hide(self) -> None:
+                self.hidden = True
+
+        dummy_tray = DummyTray()
+        self.window._tray = dummy_tray  # type: ignore[assignment]
+        self.window.show()
+
+        # Normal window close (X button) -> must ignore close event and hide to tray!
+        ev1 = QCloseEvent()
+        self.window.closeEvent(ev1)
+        self.assertFalse(ev1.isAccepted())
+        self.assertTrue(self.window.isHidden())
+        self.assertEqual(len(dummy_tray.messages), 1)
+
+        # Force quit (from tray -> Quit SnapMark) -> must accept close event and clean up tray!
+        self.window._force_quit = True
+        ev2 = QCloseEvent()
+        self.window.closeEvent(ev2)
+        self.assertTrue(ev2.isAccepted())
+        self.assertTrue(dummy_tray.hidden)
 
 
 if __name__ == "__main__":

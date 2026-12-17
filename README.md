@@ -24,7 +24,15 @@ A native desktop screen capture and non-destructive, object-based image annotati
    - **Copy to Clipboard (`Ctrl+C`)** as PNG + native image data.
    - **Save PNG (`Ctrl+S`)** with a pre-filled timestamped filename (`screenshot_YYYY-MM-DD_HH-MM-SS.png`).
 
-5. **In-App GitHub Auto-Update**
+5. **In-App OCR Text Extraction (Windows Built-In OCR)**
+   - Automatically reads text from every captured/opened screenshot and displays it inside the right-hand **Extracted Text (OCR)** panel (`Ctrl+E` to toggle).
+   - Supports language selection across all installed Windows OCR languages (including English & Thai when installed in Windows Settings), with **Copy Text** and **Save `.txt…`** actions.
+
+6. **Windows System Tray & Background Mode**
+   - Lives in the Windows System Tray (Notification Area `^`) with quick actions: Capture Region, Capture Full Screen, Open Window, Check for Updates, and Quit.
+   - Clicking the window close button (`×`) hides SnapMark to the System Tray while keeping the app and global hotkey (`Alt+S`) running in the background. Right-click the tray icon → **Quit SnapMark** to exit completely.
+
+7. **In-App GitHub Auto-Update**
    - Automatically checks [`Habeeb86/snapmark`](https://github.com/Habeeb86/snapmark) on startup and via the **Update** button in the top bar.
    - Downloads the latest release (or `main` branch update), updates app files cleanly while preserving `.venv` and user settings, installs any new dependencies, and restarts automatically.
    - **Publishing an update:** bump `APP_VERSION` in `version.py`, push to `main` (and optionally create a GitHub Release tag like `v1.0.1`).
