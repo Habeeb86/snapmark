@@ -37,6 +37,7 @@ from items import (
     ArrowAnnotationItem,
     BlurAnnotationItem,
     EllipseAnnotationItem,
+    EmojiAnnotationItem,
     LineAnnotationItem,
     RectAnnotationItem,
     TextAnnotationItem,
@@ -441,6 +442,40 @@ class SnapMarkTests(unittest.TestCase):
         self.assertEqual(line.scene_endpoints()[1], QPointF(300, 150))
         self.scene.undo_stack.undo()
         self.assertEqual(line.scene_endpoints()[1], QPointF(240, 150))
+
+    def test_emoji_sticker_picker_resize_and_undo(self) -> None:
+        # Select an emoji via the toolbar picker -> activates Tool.EMOJI & updates button label
+        self.window._select_emoji("🚀")
+        self.assertEqual(self.scene.tool, Tool.EMOJI)
+        self.assertEqual(self.scene.emoji, "🚀")
+        self.assertEqual(self.window.btn_emoji.text(), "🚀 ▾")
+        self.assertTrue(self.window.btn_emoji.isChecked())
+
+        # Create independent EmojiAnnotationItem, resize via geometry state, swap emoji, undo
+        em_item = EmojiAnnotationItem(QRectF(80, 60, 64, 64), "🚀")
+        self.scene.undo_stack.push(AddItemCommand(self.scene, em_item, "Add Emoji"))
+        self.assertEqual(em_item.annotation_kind, "emoji")
+        self.assertEqual(em_item.emoji, "🚀")
+
+        # Resize via set_scene_rect and verify undoable geometry change
+        old_rect = em_item.get_geometry_state()
+        em_item.set_scene_rect(QRectF(80, 60, 120, 120))
+        self.scene.record_geometry_change(em_item, old_rect, em_item.get_geometry_state())
+        self.assertEqual(em_item.scene_rect().width(), 120.0)
+        self.scene.undo_stack.undo()
+        self.assertEqual(em_item.scene_rect().width(), 64.0)
+
+        # Swapping emoji while selected updates item cleanly and is undoable
+        em_item.setSelected(True)
+        self.scene.set_emoji("✅", apply_to_selection=True)
+        self.assertEqual(em_item.emoji, "✅")
+        self.scene.undo_stack.undo()
+        self.assertEqual(em_item.emoji, "🚀")
+
+        # Clean export auto-deselects emoji handles
+        out = self.scene.render_clean_image()
+        self.assertFalse(out.isNull())
+        self.assertEqual(len(self.scene.selectedItems()), 0)
 
 
 if __name__ == "__main__":

@@ -44,6 +44,7 @@ from items import (
     ArrowAnnotationItem,
     BlurAnnotationItem,
     EllipseAnnotationItem,
+    EmojiAnnotationItem,
     LineAnnotationItem,
     RectAnnotationItem,
     TextAnnotationItem,
@@ -57,6 +58,7 @@ class Tool(str, Enum):
     ARROW = "arrow"
     LINE = "line"
     TEXT = "text"
+    EMOJI = "emoji"
     BLUR = "blur"
 
 
@@ -84,6 +86,8 @@ class AnnotationScene(QGraphicsScene):
         self._font_size = 24
         self._blur_intensity = 12
         self._blur_mode = "pixelate"
+        self._emoji = "🔥"
+        self._emoji_dragged = False
 
         # Live drawing state
         self._drawing = False
@@ -178,6 +182,18 @@ class AnnotationScene(QGraphicsScene):
     @property
     def blur_mode(self) -> str:
         return self._blur_mode
+
+    @property
+    def emoji(self) -> str:
+        return self._emoji
+
+    def set_emoji(self, emoji: str, apply_to_selection: bool = True) -> None:
+        cleaned = emoji.strip()
+        if not cleaned:
+            return
+        self._emoji = cleaned
+        if apply_to_selection:
+            self._apply_property_to_selection("emoji", cleaned, "Change Emoji")
 
     def set_color(self, color: QColor, apply_to_selection: bool = True) -> None:
         self._color = QColor(color)
@@ -423,6 +439,16 @@ class AnnotationScene(QGraphicsScene):
             self._preview_item = ArrowAnnotationItem(sp, sp, self._color, self._stroke_width)
         elif self._tool == Tool.LINE:
             self._preview_item = LineAnnotationItem(sp, sp, self._color, self._stroke_width)
+        elif self._tool == Tool.EMOJI:
+            self._emoji_dragged = False
+            default_side = 64.0
+            stamp_rect = QRectF(
+                sp.x() - default_side / 2.0,
+                sp.y() - default_side / 2.0,
+                default_side,
+                default_side,
+            )
+            self._preview_item = EmojiAnnotationItem(stamp_rect, self._emoji)
         elif self._tool == Tool.BLUR:
             blur_item = BlurAnnotationItem(init_rect, self._blur_intensity, self._blur_mode)
             blur_item.set_preview_outline(True)
@@ -444,6 +470,12 @@ class AnnotationScene(QGraphicsScene):
             if isinstance(self._preview_item, ArrowAnnotationItem):
                 end_pt = self._constrained_arrow_end(self._draw_start, sp, shift)
                 self._preview_item.set_scene_endpoints(self._draw_start, end_pt)
+            elif isinstance(self._preview_item, EmojiAnnotationItem):
+                dist = math.hypot(sp.x() - self._draw_start.x(), sp.y() - self._draw_start.y())
+                if dist >= 8.0:
+                    self._emoji_dragged = True
+                    rect = self._constrained_rect(self._draw_start, sp, square=True)
+                    self._preview_item.set_scene_rect(rect)
             elif isinstance(
                 self._preview_item, (RectAnnotationItem, EllipseAnnotationItem, BlurAnnotationItem)
             ):
@@ -466,6 +498,10 @@ class AnnotationScene(QGraphicsScene):
                 if isinstance(item, ArrowAnnotationItem):
                     p1, p2 = item.scene_endpoints()
                     keep = math.hypot(p2.x() - p1.x(), p2.y() - p1.y()) >= 6.0
+                elif isinstance(item, EmojiAnnotationItem):
+                    # Both single-click stamp (64x64) and drag-to-size are valid
+                    r = item.scene_rect()
+                    keep = r.width() >= 12.0 and r.height() >= 12.0
                 elif isinstance(item, (RectAnnotationItem, EllipseAnnotationItem, BlurAnnotationItem)):
                     r = item.scene_rect()
                     keep = r.width() >= 5.0 and r.height() >= 5.0
@@ -482,6 +518,7 @@ class AnnotationScene(QGraphicsScene):
                         "ellipse": "Add Ellipse",
                         "arrow": "Add Arrow",
                         "line": "Add Line",
+                        "emoji": "Add Emoji",
                         "blur": "Add Blur Box",
                     }
                     desc = desc_map.get(getattr(item, "annotation_kind", ""), "Add Annotation")

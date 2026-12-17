@@ -16,6 +16,7 @@ A native desktop screen capture and non-destructive, object-based image annotati
 3. **Annotation & Privacy Suite**
    - **Grouped Shapes Menu (`Shapes ▾`)**: Transparent-fill **Rectangle (`R`)**, **Ellipse / Circle (`E`)**, directional **Arrow (`A`)**, and plain **Straight Line (`L`)** (no arrowhead) — all organized cleanly inside one Shapes dropdown menu with live drag preview (hold `Shift` for perfect squares/circles or 15° line/arrow snapping).
    - **Editable Text (`T`)**: Click anywhere to type inline immediately; double-click existing text to re-edit; drag to reposition.
+   - **Emoji Stickers (`M`)**: Categorized full-color Emoji Picker (`🔥 ▾`) with 32 curated status/pointer/reaction/tech emojis plus custom emoji input (`Win + .`). Click to stamp or drag to size; move, resize via 8 handles, or delete anytime.
    - **Dynamic Privacy Blur (`B`)**: Drag over sensitive areas for **Pixelate (Mosaic)** or **Gaussian Blur**. Moving or resizing a blur box dynamically recalculates pixels from the underlying base screenshot in real time.
    - **Styling & History**: Quick color swatches + custom color picker, stroke width / font size / blur intensity sliders (live-updates selected objects), plus full undoable **Undo (`Ctrl+Z`)**, **Redo (`Ctrl+Y`)**, **Delete**, and **Clear All**.
 
@@ -62,7 +63,7 @@ python main.py
 |---|---|
 | `Alt+S` (customizable via **Hotkey** button) | Capture Screen Region (works globally on Windows!) |
 | `Ctrl+O` | Open Image File |
-| `V` / `R` / `E` / `A` / `L` / `T` / `B` | Select / Rectangle / Ellipse / Arrow / Line / Text / Blur |
+| `V` / `R` / `E` / `A` / `L` / `T` / `M` / `B` | Select / Rectangle / Ellipse / Arrow / Line / Text / Emoji / Blur |
 | `Shift` (while drawing) | Constrain square/circle or snap arrow to 15° |
 | `Delete` / `Backspace` | Delete selected annotation(s) |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / Redo |

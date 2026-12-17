@@ -566,6 +566,71 @@ class BlurAnnotationItem(ResizableBoxItem):
         self._draw_selection_chrome(painter)
 
 
+class EmojiAnnotationItem(ResizableBoxItem):
+    """
+    Full-color scalable Emoji sticker annotation.
+
+    Supports click-to-stamp or drag-to-size, dragging to reposition,
+    8-handle interactive resizing, undo/redo, and clean handle-free PNG export.
+    """
+
+    annotation_kind = "emoji"
+
+    def __init__(self, scene_rect: QRectF, emoji: str = "🔥") -> None:
+        self._emoji = emoji or "🔥"
+        super().__init__(scene_rect, color=QColor("#ffffff"), stroke_width=1)
+
+    @property
+    def emoji(self) -> str:
+        return self._emoji
+
+    def get_annotation_property(self, name: str) -> Any:
+        if name == "emoji":
+            return self._emoji
+        if name == "font_size":
+            return max(10, min(96, int(round(min(self._rect.width(), self._rect.height()) * 0.72))))
+        return None
+
+    def set_annotation_property(self, name: str, value: Any) -> None:
+        if name == "emoji":
+            val = str(value).strip()
+            if val:
+                self._emoji = val
+                self.update()
+        elif name == "font_size":
+            side = max(24.0, float(int(value)) / 0.72)
+            center = self.scene_rect().center()
+            new_rect = QRectF(center.x() - side / 2.0, center.y() - side / 2.0, side, side)
+            self.set_scene_rect(new_rect)
+
+    def shape(self) -> QPainterPath:
+        hit = QPainterPath()
+        hit.addRect(self._rect)
+        if self.isSelected():
+            for hrect in self._handle_rects().values():
+                hit.addRect(hrect.adjusted(-3, -3, 3, 3))
+        return hit
+
+    def paint(
+        self,
+        painter: QPainter,
+        option: QStyleOptionGraphicsItem,
+        widget: QWidget | None = None,
+    ) -> None:
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+        side = min(self._rect.width(), self._rect.height())
+        px_size = max(10, int(round(side * 0.74)))
+        font = QFont("Segoe UI Emoji")
+        font.setPixelSize(px_size)
+        painter.setFont(font)
+        painter.setPen(QColor("#ffffff"))
+        painter.drawText(self._rect, Qt.AlignmentFlag.AlignCenter, self._emoji)
+        painter.restore()
+        self._draw_selection_chrome(painter)
+
+
 class ArrowAnnotationItem(QGraphicsItem, AnnotationMixin):
     """
     Directional arrow annotation with smooth shaft, proportional arrowhead,

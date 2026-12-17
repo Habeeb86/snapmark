@@ -78,6 +78,24 @@ def icon_line(color: str = "#e2e8f0") -> QIcon:
     return _make_icon(draw, color)
 
 
+def icon_emoji(color: str = "#e2e8f0") -> QIcon:
+    def draw(p: QPainter, c: QColor, s: float) -> None:
+        p.setPen(QPen(c, 1.9))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawEllipse(QRectF(4.0, 4.0, 16.0, 16.0))
+        # Eyes
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(c))
+        p.drawEllipse(QPointF(9.2, 10.2), 1.3, 1.3)
+        p.drawEllipse(QPointF(14.8, 10.2), 1.3, 1.3)
+        # Smile arc
+        p.setPen(QPen(c, 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawArc(QRectF(7.8, 10.5, 8.4, 6.2), 205 * 16, 130 * 16)
+
+    return _make_icon(draw, color)
+
+
 def icon_text(color: str = "#e2e8f0") -> QIcon:
     def draw(p: QPainter, c: QColor, s: float) -> None:
         p.setPen(c)

@@ -19,8 +19,10 @@ from PyQt6.QtWidgets import (
     QComboBox,
     QFileDialog,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QMainWindow,
     QMenu,
     QMessageBox,
@@ -33,6 +35,7 @@ from PyQt6.QtWidgets import (
     QToolButton,
     QVBoxLayout,
     QWidget,
+    QWidgetAction,
 )
 
 from canvas import AnnotationScene, AnnotationView, Tool
@@ -49,6 +52,7 @@ from icons import (
     icon_blur,
     icon_crop,
     icon_ellipse,
+    icon_emoji,
     icon_line,
     icon_rect,
     icon_select,
@@ -83,8 +87,16 @@ TOOL_HINTS: dict[Tool, str] = {
     Tool.ARROW: "Click and drag to draw directional arrow • Hold Shift to snap to 15° angles",
     Tool.LINE: "Click and drag to draw straight line • Hold Shift to snap to 15° angles",
     Tool.TEXT: "Click anywhere to type inline text • Click existing text to edit • Esc to finish",
+    Tool.EMOJI: "Click anywhere to stamp emoji sticker • Click and drag to stamp at a custom size",
     Tool.BLUR: "Click and drag over sensitive areas to blur/pixelate • Move or resize anytime to recalculate dynamically",
 }
+
+EMOJI_CATEGORIES: list[tuple[str, list[str]]] = [
+    ("Status & Highlights", ["✅", "❌", "⚠️", "❗", "❓", "💡", "🔥", "⭐"]),
+    ("Pointers & Numbers", ["👉", "👈", "👆", "👇", "1️⃣", "2️⃣", "3️⃣", "4️⃣"]),
+    ("Reactions & Faces", ["👍", "👎", "👀", "🎯", "😀", "😂", "😍", "🤔"]),
+    ("Work & Tech", ["📌", "🚀", "💻", "🔒", "🔑", "⚡", "💬", "🎉"]),
+]
 
 DARK_STYLESHEET = """
 QMainWindow, QWidget {
@@ -624,7 +636,18 @@ class MainWindow(QMainWindow):
         btn_text.clicked.connect(lambda _checked=False: self.scene.set_tool(Tool.TEXT))
         self._tool_buttons[Tool.TEXT] = btn_text
 
-        # 4. Blur / Pixelate
+        # 4. Emoji Sticker Picker menu
+        self.btn_emoji = make_rail_btn(
+            f"{self.scene.emoji} ▾",
+            "Emoji Sticker Picker (M) — click to pick an emoji, then click or drag on canvas",
+            icon_emoji(),
+        )
+        self.btn_emoji.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.emoji_menu = self._build_emoji_menu()
+        self.btn_emoji.setMenu(self.emoji_menu)
+        self._tool_buttons[Tool.EMOJI] = self.btn_emoji
+
+        # 5. Blur / Pixelate
         btn_blur = make_rail_btn("Blur", "Blur / Pixelate (B)", icon_blur())
         btn_blur.clicked.connect(lambda _checked=False: self.scene.set_tool(Tool.BLUR))
         self._tool_buttons[Tool.BLUR] = btn_blur
@@ -632,6 +655,73 @@ class MainWindow(QMainWindow):
         btn_select.setChecked(True)
         layout.addStretch(1)
         return rail
+
+    def _build_emoji_menu(self) -> QMenu:
+        menu = QMenu(self.btn_emoji)
+        container = QWidget(menu)
+        vbox = QVBoxLayout(container)
+        vbox.setContentsMargins(10, 10, 10, 10)
+        vbox.setSpacing(6)
+
+        for cat_name, emojis in EMOJI_CATEGORIES:
+            lbl = QLabel(cat_name, container)
+            lbl.setStyleSheet("color: #94a3b8; font-size: 11px; font-weight: 600;")
+            vbox.addWidget(lbl)
+
+            grid = QGridLayout()
+            grid.setSpacing(4)
+            for idx, em in enumerate(emojis):
+                ebtn = QPushButton(em, container)
+                ebtn.setFixedSize(36, 36)
+                ebtn.setCursor(Qt.CursorShape.PointingHandCursor)
+                ebtn.setStyleSheet(
+                    'QPushButton { font-family: "Segoe UI Emoji"; font-size: 18px; '
+                    "background-color: #1e293b; border: 1px solid #334155; border-radius: 6px; padding: 0; }"
+                    "QPushButton:hover { background-color: #0c4a6e; border-color: #38bdf8; }"
+                )
+                ebtn.clicked.connect(lambda _checked=False, e=em: self._select_emoji(e))
+                grid.addWidget(ebtn, idx // 8, idx % 8)
+            vbox.addLayout(grid)
+
+        # Custom emoji input (supports Win + . Windows emoji picker or pasting any Unicode emoji)
+        custom_row = QHBoxLayout()
+        custom_row.setSpacing(6)
+        self.edit_custom_emoji = QLineEdit(container)
+        self.edit_custom_emoji.setPlaceholderText("Any emoji (Win + .)")
+        self.edit_custom_emoji.setMaxLength(8)
+        self.edit_custom_emoji.setStyleSheet(
+            'background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; '
+            'border-radius: 6px; padding: 4px 8px; font-family: "Segoe UI Emoji", "Segoe UI"; font-size: 13px;'
+        )
+        self.edit_custom_emoji.returnPressed.connect(self._apply_custom_emoji)
+        custom_row.addWidget(self.edit_custom_emoji, 1)
+
+        btn_use_custom = QPushButton("Use", container)
+        btn_use_custom.setObjectName("PrimaryButton")
+        btn_use_custom.setStyleSheet("padding: 4px 10px; font-size: 12px;")
+        btn_use_custom.clicked.connect(self._apply_custom_emoji)
+        custom_row.addWidget(btn_use_custom)
+        vbox.addLayout(custom_row)
+
+        act = QWidgetAction(menu)
+        act.setDefaultWidget(container)
+        menu.addAction(act)
+        return menu
+
+    def _select_emoji(self, emoji_str: str) -> None:
+        cleaned = emoji_str.strip()
+        if not cleaned:
+            return
+        self.scene.set_emoji(cleaned, apply_to_selection=True)
+        self.btn_emoji.setText(f"{cleaned} ▾")
+        self.emoji_menu.close()
+        self.scene.set_tool(Tool.EMOJI)
+
+    def _apply_custom_emoji(self) -> None:
+        text = self.edit_custom_emoji.text().strip()
+        if text:
+            self._select_emoji(text)
+            self.edit_custom_emoji.clear()
 
     def _build_ocr_panel(self) -> QFrame:
         panel = QFrame(self)
@@ -822,7 +912,7 @@ class MainWindow(QMainWindow):
         cl.addSpacing(8)
 
         self.lbl_welcome_tips = QLabel(
-            f"Shortcuts:  V Select  •  R Rect  •  E Ellipse  •  A Arrow  •  L Line  •  T Text  •  B Blur\n"
+            f"Shortcuts:  V Select  •  R Rect  •  E Ellipse  •  A Arrow  •  L Line  •  T Text  •  M Emoji  •  B Blur\n"
             f"{self._capture_shortcut} Capture (customizable)  •  Ctrl+Z / Ctrl+Y Undo/Redo  •  Ctrl+C Copy  •  Ctrl+S Save"
         )
         self.lbl_welcome_tips.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -1011,7 +1101,7 @@ class MainWindow(QMainWindow):
         if self._tray_act_capture is not None:
             self._tray_act_capture.setText(f"Capture Region ({cleaned})")
         self.lbl_welcome_tips.setText(
-            f"Shortcuts:  V Select  •  R Rect  •  E Ellipse  •  A Arrow  •  L Line  •  T Text  •  B Blur\n"
+            f"Shortcuts:  V Select  •  R Rect  •  E Ellipse  •  A Arrow  •  L Line  •  T Text  •  M Emoji  •  B Blur\n"
             f"{cleaned} Capture (customizable)  •  Ctrl+Z / Ctrl+Y Undo/Redo  •  Ctrl+C Copy  •  Ctrl+S Save"
         )
 
@@ -1676,11 +1766,13 @@ class MainWindow(QMainWindow):
     # Safe Shortcut & State Handlers
     # =========================================================================
 
-    def _focused_side_text_edit(self) -> QPlainTextEdit | None:
+    def _focused_side_text_edit(self) -> QPlainTextEdit | QLineEdit | None:
         if hasattr(self, "ocr_text_edit") and self.ocr_text_edit.hasFocus():
             return self.ocr_text_edit
         if hasattr(self, "translate_text_edit") and self.translate_text_edit.hasFocus():
             return self.translate_text_edit
+        if hasattr(self, "edit_custom_emoji") and self.edit_custom_emoji.hasFocus():
+            return self.edit_custom_emoji
         return None
 
     def _safe_undo(self) -> None:
@@ -1733,6 +1825,7 @@ class MainWindow(QMainWindow):
                 Qt.Key.Key_A: Tool.ARROW,
                 Qt.Key.Key_L: Tool.LINE,
                 Qt.Key.Key_T: Tool.TEXT,
+                Qt.Key.Key_M: Tool.EMOJI,
                 Qt.Key.Key_B: Tool.BLUR,
             }
             tool = key_map.get(event.key())
