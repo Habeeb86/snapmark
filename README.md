@@ -14,7 +14,7 @@ A native desktop screen capture and non-destructive, object-based image annotati
    - **Select / Move (`V`)**: Click or rubber-band select any annotation, drag to move, drag 8-point resize handles (or 2 endpoint handles on arrows), and press `Delete` / `Backspace` to remove.
 
 3. **Annotation & Privacy Suite**
-   - **Grouped Shapes Menu (`Shapes ▾`)**: Transparent-fill **Rectangle (`R`)**, **Ellipse / Circle (`E`)**, directional **Arrow (`A`)**, and plain **Straight Line (`L`)** (no arrowhead) — all organized cleanly inside one Shapes dropdown menu with live drag preview (hold `Shift` for perfect squares/circles or 15° line/arrow snapping).
+   - **Shapes & Lines**: Dedicated 1-click buttons for transparent-fill **Rectangle (`R`)**, **Ellipse / Circle (`E`)**, directional **Arrow (`A`)**, and plain **Straight Line (`L`)** (no arrowhead) with live drag preview (hold `Shift` for perfect squares/circles or 15° line/arrow snapping).
    - **Editable Text (`T`)**: Click anywhere to type inline immediately; double-click existing text to re-edit; drag to reposition.
    - **Emoji Stickers (`M`)**: Categorized full-color Emoji Picker (`🔥 ▾`) with 32 curated status/pointer/reaction/tech emojis plus custom emoji input (`Win + .`). Click to stamp or drag to size; move, resize via 8 handles, or delete anytime.
    - **Dynamic Privacy Blur (`B`)**: Drag over sensitive areas for **Pixelate (Mosaic)** or **Gaussian Blur**. Moving or resizing a blur box dynamically recalculates pixels from the underlying base screenshot in real time.

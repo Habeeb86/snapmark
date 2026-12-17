@@ -181,7 +181,7 @@ QToolButton.toolBtn {
     color: #cbd5e1;
     border: 1px solid transparent;
     border-radius: 8px;
-    padding: 8px 6px;
+    padding: 5px 4px;
     font-size: 11px;
     font-weight: 500;
 }
@@ -576,8 +576,8 @@ class MainWindow(QMainWindow):
         rail.setObjectName("ToolRail")
         rail.setFixedWidth(78)
         layout = QVBoxLayout(rail)
-        layout.setContentsMargins(8, 12, 8, 12)
-        layout.setSpacing(6)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(4)
 
         self.tool_group = QButtonGroup(self)
         self.tool_group.setExclusive(True)
@@ -596,51 +596,20 @@ class MainWindow(QMainWindow):
             layout.addWidget(btn)
             return btn
 
-        # 1. Select / Move
-        btn_select = make_rail_btn("Select", "Select / Move (V)", icon_select())
-        btn_select.clicked.connect(lambda _checked=False: self.scene.set_tool(Tool.SELECT))
-        self._tool_buttons[Tool.SELECT] = btn_select
-
-        # 2. Grouped Shapes & Symbols dropdown menu (Rectangle, Ellipse, Arrow, Line)
-        self._shape_meta: dict[Tool, tuple[str, QIcon]] = {
-            Tool.RECT: ("Rect", icon_rect()),
-            Tool.ELLIPSE: ("Ellipse", icon_ellipse()),
-            Tool.ARROW: ("Arrow", icon_arrow()),
-            Tool.LINE: ("Line", icon_line()),
-        }
-        self._last_shape_tool = Tool.RECT
-
-        self.btn_shapes = make_rail_btn(
-            "Shapes ▾",
-            "Shapes & Lines: Rectangle (R), Ellipse (E), Arrow (A), Line (L)",
-            icon_rect(),
-        )
-        self.btn_shapes.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-
-        self.shapes_menu = QMenu(self.btn_shapes)
-        self._shape_actions: dict[Tool, QAction] = {}
-        shape_menu_spec = [
-            (Tool.RECT, "Rectangle  (R)", icon_rect()),
-            (Tool.ELLIPSE, "Ellipse / Circle  (E)", icon_ellipse()),
-            (Tool.ARROW, "Arrow  (A)", icon_arrow()),
-            (Tool.LINE, "Straight Line  (L)", icon_line()),
+        tools_spec = [
+            (Tool.SELECT, "Select", "Select / Move (V)", icon_select()),
+            (Tool.RECT, "Rect", "Rectangle (R)", icon_rect()),
+            (Tool.ELLIPSE, "Ellipse", "Ellipse / Circle (E)", icon_ellipse()),
+            (Tool.ARROW, "Arrow", "Directional Arrow (A)", icon_arrow()),
+            (Tool.LINE, "Line", "Straight Line (L)", icon_line()),
+            (Tool.TEXT, "Text", "Editable Text (T)", icon_text()),
         ]
-        for tool, text, ic in shape_menu_spec:
-            act = QAction(ic, text, self.shapes_menu)
-            act.setCheckable(True)
-            act.triggered.connect(lambda _checked=False, t=tool: self.scene.set_tool(t))
-            self.shapes_menu.addAction(act)
-            self._shape_actions[tool] = act
-            self._tool_buttons[tool] = self.btn_shapes
+        for tool, label, tip, icon in tools_spec:
+            btn = make_rail_btn(label, tip, icon)
+            btn.clicked.connect(lambda _checked=False, t=tool: self.scene.set_tool(t))
+            self._tool_buttons[tool] = btn
 
-        self.btn_shapes.setMenu(self.shapes_menu)
-
-        # 3. Text
-        btn_text = make_rail_btn("Text", "Editable Text (T)", icon_text())
-        btn_text.clicked.connect(lambda _checked=False: self.scene.set_tool(Tool.TEXT))
-        self._tool_buttons[Tool.TEXT] = btn_text
-
-        # 4. Emoji Sticker Picker menu
+        # Emoji Sticker Picker menu
         self.btn_emoji = make_rail_btn(
             f"{self.scene.emoji} ▾",
             "Emoji Sticker Picker (M) — click to pick an emoji, then click or drag on canvas",
@@ -651,12 +620,12 @@ class MainWindow(QMainWindow):
         self.btn_emoji.setMenu(self.emoji_menu)
         self._tool_buttons[Tool.EMOJI] = self.btn_emoji
 
-        # 5. Blur / Pixelate
+        # Blur / Pixelate
         btn_blur = make_rail_btn("Blur", "Blur / Pixelate (B)", icon_blur())
         btn_blur.clicked.connect(lambda _checked=False: self.scene.set_tool(Tool.BLUR))
         self._tool_buttons[Tool.BLUR] = btn_blur
 
-        btn_select.setChecked(True)
+        self._tool_buttons[Tool.SELECT].setChecked(True)
         layout.addStretch(1)
         return rail
 
@@ -1882,15 +1851,6 @@ class MainWindow(QMainWindow):
         super().keyPressEvent(event)
 
     def _on_tool_changed(self, tool: Tool) -> None:
-        if tool in self._shape_meta:
-            self._last_shape_tool = tool
-            label, ic = self._shape_meta[tool]
-            self.btn_shapes.setText(f"{label} ▾")
-            self.btn_shapes.setIcon(ic)
-
-        for shape_tool, act in self._shape_actions.items():
-            act.setChecked(shape_tool == tool)
-
         btn = self._tool_buttons.get(tool)
         if btn is not None and not btn.isChecked():
             btn.setChecked(True)

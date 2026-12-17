@@ -411,18 +411,18 @@ class SnapMarkTests(unittest.TestCase):
             r"^translated_[A-Za-z-]+_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.txt$",
         )
 
-    def test_straight_line_item_and_grouped_shapes_menu(self) -> None:
-        # All 4 shape/symbol tools live inside the single grouped Shapes dropdown menu
-        for tool in (Tool.RECT, Tool.ELLIPSE, Tool.ARROW, Tool.LINE):
-            self.assertIn(tool, self.window._shape_actions)
-            self.assertIs(self.window._tool_buttons[tool], self.window.btn_shapes)
+    def test_straight_line_item_and_separate_shape_buttons(self) -> None:
+        # Each shape/symbol tool has its own separate 1-click button on the left tool rail
+        shape_buttons = [
+            self.window._tool_buttons[t]
+            for t in (Tool.RECT, Tool.ELLIPSE, Tool.ARROW, Tool.LINE)
+        ]
+        self.assertEqual(len(set(id(b) for b in shape_buttons)), 4)
 
-        # Selecting Tool.LINE checks the grouped Shapes button and updates its label
+        # Selecting Tool.LINE checks the dedicated Line button
         self.scene.set_tool(Tool.LINE)
-        self.assertTrue(self.window.btn_shapes.isChecked())
-        self.assertEqual(self.window.btn_shapes.text(), "Line ▾")
-        self.assertTrue(self.window._shape_actions[Tool.LINE].isChecked())
-        self.assertFalse(self.window._shape_actions[Tool.ARROW].isChecked())
+        self.assertTrue(self.window._tool_buttons[Tool.LINE].isChecked())
+        self.assertFalse(self.window._tool_buttons[Tool.ARROW].isChecked())
 
         # Create a horizontal green straight line across y=150 (from x=40 to x=240)
         line = LineAnnotationItem(QPointF(40, 150), QPointF(240, 150), QColor("#22c55e"), 6)
