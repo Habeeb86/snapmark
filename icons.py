@@ -70,6 +70,14 @@ def icon_arrow(color: str = "#e2e8f0") -> QIcon:
     return _make_icon(draw, color)
 
 
+def icon_line(color: str = "#e2e8f0") -> QIcon:
+    def draw(p: QPainter, c: QColor, s: float) -> None:
+        p.setPen(QPen(c, 2.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.drawLine(QPointF(5.0, 19.0), QPointF(19.0, 5.0))
+
+    return _make_icon(draw, color)
+
+
 def icon_text(color: str = "#e2e8f0") -> QIcon:
     def draw(p: QPainter, c: QColor, s: float) -> None:
         p.setPen(c)

@@ -37,6 +37,7 @@ from items import (
     ArrowAnnotationItem,
     BlurAnnotationItem,
     EllipseAnnotationItem,
+    LineAnnotationItem,
     RectAnnotationItem,
     TextAnnotationItem,
 )
@@ -407,6 +408,39 @@ class SnapMarkTests(unittest.TestCase):
             self.window.default_translation_filename(),
             r"^translated_[A-Za-z-]+_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.txt$",
         )
+
+    def test_straight_line_item_and_grouped_shapes_menu(self) -> None:
+        # All 4 shape/symbol tools live inside the single grouped Shapes dropdown menu
+        for tool in (Tool.RECT, Tool.ELLIPSE, Tool.ARROW, Tool.LINE):
+            self.assertIn(tool, self.window._shape_actions)
+            self.assertIs(self.window._tool_buttons[tool], self.window.btn_shapes)
+
+        # Selecting Tool.LINE checks the grouped Shapes button and updates its label
+        self.scene.set_tool(Tool.LINE)
+        self.assertTrue(self.window.btn_shapes.isChecked())
+        self.assertEqual(self.window.btn_shapes.text(), "Line ▾")
+        self.assertTrue(self.window._shape_actions[Tool.LINE].isChecked())
+        self.assertFalse(self.window._shape_actions[Tool.ARROW].isChecked())
+
+        # Create a horizontal green straight line across y=150 (from x=40 to x=240)
+        line = LineAnnotationItem(QPointF(40, 150), QPointF(240, 150), QColor("#22c55e"), 6)
+        self.scene.undo_stack.push(AddItemCommand(self.scene, line, "Add Line"))
+        self.assertEqual(line.annotation_kind, "line")
+
+        # Render clean PNG: midpoint (140, 150) is green; above tip (232, 136) has NO arrowhead!
+        img = self.scene.render_clean_image()
+        mid_px = img.pixelColor(140, 150)
+        above_tip_px = img.pixelColor(232, 136)
+        self.assertGreater(mid_px.green(), 150)
+        self.assertLess(above_tip_px.green(), 100)  # no arrowhead wing above the line!
+
+        # Verify endpoint state adjustment & undo/redo
+        old_state = line.get_geometry_state()
+        line.set_scene_endpoints(QPointF(40, 150), QPointF(300, 150))
+        self.scene.record_geometry_change(line, old_state, line.get_geometry_state())
+        self.assertEqual(line.scene_endpoints()[1], QPointF(300, 150))
+        self.scene.undo_stack.undo()
+        self.assertEqual(line.scene_endpoints()[1], QPointF(240, 150))
 
 
 if __name__ == "__main__":

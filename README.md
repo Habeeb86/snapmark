@@ -14,7 +14,7 @@ A native desktop screen capture and non-destructive, object-based image annotati
    - **Select / Move (`V`)**: Click or rubber-band select any annotation, drag to move, drag 8-point resize handles (or 2 endpoint handles on arrows), and press `Delete` / `Backspace` to remove.
 
 3. **Annotation & Privacy Suite**
-   - **Shapes**: Transparent-fill **Rectangle (`R`)**, **Ellipse / Circle (`E`)**, and directional **Arrow (`A`)** with live drag preview (hold `Shift` for perfect squares/circles or 15° arrow angle snapping).
+   - **Grouped Shapes Menu (`Shapes ▾`)**: Transparent-fill **Rectangle (`R`)**, **Ellipse / Circle (`E`)**, directional **Arrow (`A`)**, and plain **Straight Line (`L`)** (no arrowhead) — all organized cleanly inside one Shapes dropdown menu with live drag preview (hold `Shift` for perfect squares/circles or 15° line/arrow snapping).
    - **Editable Text (`T`)**: Click anywhere to type inline immediately; double-click existing text to re-edit; drag to reposition.
    - **Dynamic Privacy Blur (`B`)**: Drag over sensitive areas for **Pixelate (Mosaic)** or **Gaussian Blur**. Moving or resizing a blur box dynamically recalculates pixels from the underlying base screenshot in real time.
    - **Styling & History**: Quick color swatches + custom color picker, stroke width / font size / blur intensity sliders (live-updates selected objects), plus full undoable **Undo (`Ctrl+Z`)**, **Redo (`Ctrl+Y`)**, **Delete**, and **Clear All**.
@@ -62,7 +62,7 @@ python main.py
 |---|---|
 | `Alt+S` (customizable via **Hotkey** button) | Capture Screen Region (works globally on Windows!) |
 | `Ctrl+O` | Open Image File |
-| `V` / `R` / `E` / `A` / `T` / `B` | Select / Rectangle / Ellipse / Arrow / Text / Blur |
+| `V` / `R` / `E` / `A` / `L` / `T` / `B` | Select / Rectangle / Ellipse / Arrow / Line / Text / Blur |
 | `Shift` (while drawing) | Constrain square/circle or snap arrow to 15° |
 | `Delete` / `Backspace` | Delete selected annotation(s) |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / Redo |

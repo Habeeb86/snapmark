@@ -49,6 +49,7 @@ from icons import (
     icon_blur,
     icon_crop,
     icon_ellipse,
+    icon_line,
     icon_rect,
     icon_select,
     icon_text,
@@ -80,6 +81,7 @@ TOOL_HINTS: dict[Tool, str] = {
     Tool.RECT: "Click and drag to draw rectangle • Hold Shift for a perfect square",
     Tool.ELLIPSE: "Click and drag to draw ellipse • Hold Shift for a perfect circle",
     Tool.ARROW: "Click and drag to draw directional arrow • Hold Shift to snap to 15° angles",
+    Tool.LINE: "Click and drag to draw straight line • Hold Shift to snap to 15° angles",
     Tool.TEXT: "Click anywhere to type inline text • Click existing text to edit • Esc to finish",
     Tool.BLUR: "Click and drag over sensitive areas to blur/pixelate • Move or resize anytime to recalculate dynamically",
 }
@@ -179,6 +181,25 @@ QToolButton.toolBtn:checked {
     background-color: #0c4a6e;
     color: #38bdf8;
     border: 1px solid #38bdf8;
+}
+QToolButton.toolBtn::menu-indicator {
+    image: none;
+    width: 0px;
+}
+QMenu {
+    background-color: #111827;
+    color: #e2e8f0;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 4px;
+}
+QMenu::item {
+    padding: 7px 14px 7px 10px;
+    border-radius: 5px;
+}
+QMenu::item:selected {
+    background-color: #0c4a6e;
+    color: #38bdf8;
 }
 QSlider::groove:horizontal {
     height: 5px;
@@ -546,16 +567,7 @@ class MainWindow(QMainWindow):
         self.tool_group.setExclusive(True)
         self._tool_buttons: dict[Tool, QToolButton] = {}
 
-        tools_spec = [
-            (Tool.SELECT, "Select", "V", icon_select()),
-            (Tool.RECT, "Rect", "R", icon_rect()),
-            (Tool.ELLIPSE, "Ellipse", "E", icon_ellipse()),
-            (Tool.ARROW, "Arrow", "A", icon_arrow()),
-            (Tool.TEXT, "Text", "T", icon_text()),
-            (Tool.BLUR, "Blur", "B", icon_blur()),
-        ]
-
-        for tool, label, shortcut, icon in tools_spec:
+        def make_rail_btn(label: str, tooltip: str, icon: QIcon) -> QToolButton:
             btn = QToolButton(rail)
             btn.setProperty("class", "toolBtn")
             btn.setText(label)
@@ -563,13 +575,61 @@ class MainWindow(QMainWindow):
             btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
             btn.setCheckable(True)
             btn.setFixedWidth(62)
-            btn.setToolTip(f"{label} ({shortcut})")
-            btn.clicked.connect(lambda _checked=False, t=tool: self.scene.set_tool(t))
+            btn.setToolTip(tooltip)
             self.tool_group.addButton(btn)
-            self._tool_buttons[tool] = btn
             layout.addWidget(btn)
+            return btn
 
-        self._tool_buttons[Tool.SELECT].setChecked(True)
+        # 1. Select / Move
+        btn_select = make_rail_btn("Select", "Select / Move (V)", icon_select())
+        btn_select.clicked.connect(lambda _checked=False: self.scene.set_tool(Tool.SELECT))
+        self._tool_buttons[Tool.SELECT] = btn_select
+
+        # 2. Grouped Shapes & Symbols dropdown menu (Rectangle, Ellipse, Arrow, Line)
+        self._shape_meta: dict[Tool, tuple[str, QIcon]] = {
+            Tool.RECT: ("Rect", icon_rect()),
+            Tool.ELLIPSE: ("Ellipse", icon_ellipse()),
+            Tool.ARROW: ("Arrow", icon_arrow()),
+            Tool.LINE: ("Line", icon_line()),
+        }
+        self._last_shape_tool = Tool.RECT
+
+        self.btn_shapes = make_rail_btn(
+            "Shapes ▾",
+            "Shapes & Lines: Rectangle (R), Ellipse (E), Arrow (A), Line (L)",
+            icon_rect(),
+        )
+        self.btn_shapes.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+
+        self.shapes_menu = QMenu(self.btn_shapes)
+        self._shape_actions: dict[Tool, QAction] = {}
+        shape_menu_spec = [
+            (Tool.RECT, "Rectangle  (R)", icon_rect()),
+            (Tool.ELLIPSE, "Ellipse / Circle  (E)", icon_ellipse()),
+            (Tool.ARROW, "Arrow  (A)", icon_arrow()),
+            (Tool.LINE, "Straight Line  (L)", icon_line()),
+        ]
+        for tool, text, ic in shape_menu_spec:
+            act = QAction(ic, text, self.shapes_menu)
+            act.setCheckable(True)
+            act.triggered.connect(lambda _checked=False, t=tool: self.scene.set_tool(t))
+            self.shapes_menu.addAction(act)
+            self._shape_actions[tool] = act
+            self._tool_buttons[tool] = self.btn_shapes
+
+        self.btn_shapes.setMenu(self.shapes_menu)
+
+        # 3. Text
+        btn_text = make_rail_btn("Text", "Editable Text (T)", icon_text())
+        btn_text.clicked.connect(lambda _checked=False: self.scene.set_tool(Tool.TEXT))
+        self._tool_buttons[Tool.TEXT] = btn_text
+
+        # 4. Blur / Pixelate
+        btn_blur = make_rail_btn("Blur", "Blur / Pixelate (B)", icon_blur())
+        btn_blur.clicked.connect(lambda _checked=False: self.scene.set_tool(Tool.BLUR))
+        self._tool_buttons[Tool.BLUR] = btn_blur
+
+        btn_select.setChecked(True)
         layout.addStretch(1)
         return rail
 
@@ -762,7 +822,7 @@ class MainWindow(QMainWindow):
         cl.addSpacing(8)
 
         self.lbl_welcome_tips = QLabel(
-            f"Shortcuts:  V Select  •  R Rect  •  E Ellipse  •  A Arrow  •  T Text  •  B Blur\n"
+            f"Shortcuts:  V Select  •  R Rect  •  E Ellipse  •  A Arrow  •  L Line  •  T Text  •  B Blur\n"
             f"{self._capture_shortcut} Capture (customizable)  •  Ctrl+Z / Ctrl+Y Undo/Redo  •  Ctrl+C Copy  •  Ctrl+S Save"
         )
         self.lbl_welcome_tips.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -951,7 +1011,7 @@ class MainWindow(QMainWindow):
         if self._tray_act_capture is not None:
             self._tray_act_capture.setText(f"Capture Region ({cleaned})")
         self.lbl_welcome_tips.setText(
-            f"Shortcuts:  V Select  •  R Rect  •  E Ellipse  •  A Arrow  •  T Text  •  B Blur\n"
+            f"Shortcuts:  V Select  •  R Rect  •  E Ellipse  •  A Arrow  •  L Line  •  T Text  •  B Blur\n"
             f"{cleaned} Capture (customizable)  •  Ctrl+Z / Ctrl+Y Undo/Redo  •  Ctrl+C Copy  •  Ctrl+S Save"
         )
 
@@ -1671,6 +1731,7 @@ class MainWindow(QMainWindow):
                 Qt.Key.Key_R: Tool.RECT,
                 Qt.Key.Key_E: Tool.ELLIPSE,
                 Qt.Key.Key_A: Tool.ARROW,
+                Qt.Key.Key_L: Tool.LINE,
                 Qt.Key.Key_T: Tool.TEXT,
                 Qt.Key.Key_B: Tool.BLUR,
             }
@@ -1682,6 +1743,15 @@ class MainWindow(QMainWindow):
         super().keyPressEvent(event)
 
     def _on_tool_changed(self, tool: Tool) -> None:
+        if tool in self._shape_meta:
+            self._last_shape_tool = tool
+            label, ic = self._shape_meta[tool]
+            self.btn_shapes.setText(f"{label} ▾")
+            self.btn_shapes.setIcon(ic)
+
+        for shape_tool, act in self._shape_actions.items():
+            act.setChecked(shape_tool == tool)
+
         btn = self._tool_buttons.get(tool)
         if btn is not None and not btn.isChecked():
             btn.setChecked(True)

@@ -815,6 +815,59 @@ class ArrowAnnotationItem(QGraphicsItem, AnnotationMixin):
                 sc.record_moves(moves)
 
 
+class LineAnnotationItem(ArrowAnnotationItem):
+    """
+    Plain straight-line annotation (no arrowhead) with draggable body
+    and 2 interactive endpoint handles (p1 & p2) when selected.
+    """
+
+    annotation_kind = "line"
+
+    def shape(self) -> QPainterPath:
+        line_path = QPainterPath()
+        line_path.moveTo(self._p1)
+        line_path.lineTo(self._p2)
+
+        stroker = QPainterPathStroker()
+        stroker.setWidth(max(16.0, float(self._stroke_width) + 12.0))
+        hit = stroker.createStroke(line_path)
+
+        if self.isSelected():
+            for hrect in self._handle_rects().values():
+                hit.addRect(hrect.adjusted(-4, -4, 4, 4))
+        return hit
+
+    def paint(
+        self,
+        painter: QPainter,
+        option: QStyleOptionGraphicsItem,
+        widget: QWidget | None = None,
+    ) -> None:
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+        pen = QPen(
+            self._color,
+            float(self._stroke_width),
+            Qt.PenStyle.SolidLine,
+            Qt.PenCapStyle.RoundCap,
+            Qt.PenJoinStyle.RoundJoin,
+        )
+        painter.setPen(pen)
+        painter.drawLine(self._p1, self._p2)
+
+        # Endpoint handles ONLY when selected
+        if self.isSelected():
+            handle_pen = QPen(QColor("#0284c7"), 1.6)
+            handle_pen.setCosmetic(True)
+            painter.setPen(handle_pen)
+            painter.setBrush(QBrush(QColor("#ffffff")))
+            for hrect in self._handle_rects().values():
+                painter.drawEllipse(hrect)
+
+        painter.restore()
+
+
 class TextAnnotationItem(QGraphicsTextItem, AnnotationMixin):
     """
     Editable inline text annotation.

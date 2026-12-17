@@ -6,7 +6,7 @@ Bump APP_VERSION before pushing a new update or GitHub Release.
 from __future__ import annotations
 
 APP_NAME = "SnapMark"
-APP_VERSION = "1.3.1"
+APP_VERSION = "1.4.0"
 
 GITHUB_OWNER = "Habeeb86"
 GITHUB_REPO = "snapmark"

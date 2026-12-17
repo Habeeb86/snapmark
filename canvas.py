@@ -44,6 +44,7 @@ from items import (
     ArrowAnnotationItem,
     BlurAnnotationItem,
     EllipseAnnotationItem,
+    LineAnnotationItem,
     RectAnnotationItem,
     TextAnnotationItem,
 )
@@ -54,6 +55,7 @@ class Tool(str, Enum):
     RECT = "rect"
     ELLIPSE = "ellipse"
     ARROW = "arrow"
+    LINE = "line"
     TEXT = "text"
     BLUR = "blur"
 
@@ -419,6 +421,8 @@ class AnnotationScene(QGraphicsScene):
             self._preview_item = EllipseAnnotationItem(init_rect, self._color, self._stroke_width)
         elif self._tool == Tool.ARROW:
             self._preview_item = ArrowAnnotationItem(sp, sp, self._color, self._stroke_width)
+        elif self._tool == Tool.LINE:
+            self._preview_item = LineAnnotationItem(sp, sp, self._color, self._stroke_width)
         elif self._tool == Tool.BLUR:
             blur_item = BlurAnnotationItem(init_rect, self._blur_intensity, self._blur_mode)
             blur_item.set_preview_outline(True)
@@ -477,6 +481,7 @@ class AnnotationScene(QGraphicsScene):
                         "rect": "Add Rectangle",
                         "ellipse": "Add Ellipse",
                         "arrow": "Add Arrow",
+                        "line": "Add Line",
                         "blur": "Add Blur Box",
                     }
                     desc = desc_map.get(getattr(item, "annotation_kind", ""), "Add Annotation")
