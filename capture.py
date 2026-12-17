@@ -7,8 +7,12 @@ using Qt's native OS-level screen grabbing.
 
 from __future__ import annotations
 
+import os
+import sys
+
 from PyQt6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import (
+    QCloseEvent,
     QColor,
     QFont,
     QFontMetrics,
@@ -22,6 +26,58 @@ from PyQt6.QtGui import (
     QPixmap,
 )
 from PyQt6.QtWidgets import QWidget
+
+
+def bring_window_to_front_win32(widget: QWidget, topmost: bool = False) -> None:
+    """
+    Reliably raise and activate a Qt window on Windows even when triggered
+    from a background Global Hotkey (handles Windows foreground lock).
+    """
+    if sys.platform != "win32" or os.environ.get("QT_QPA_PLATFORM", "").lower() == "offscreen":
+        return
+    try:
+        import ctypes
+
+        hwnd = int(widget.winId())
+        if not hwnd:
+            return
+        user32 = ctypes.windll.user32
+        kernel32 = ctypes.windll.kernel32
+
+        SWP_NOMOVE = 0x0002
+        SWP_NOSIZE = 0x0001
+        SWP_SHOWWINDOW = 0x0040
+        HWND_TOPMOST = -1
+        HWND_NOTOPMOST = -2
+
+        if topmost:
+            user32.SetWindowPos(
+                hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW
+            )
+        else:
+            user32.SetWindowPos(
+                hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW
+            )
+            user32.SetWindowPos(
+                hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW
+            )
+
+        fg_hwnd = user32.GetForegroundWindow()
+        cur_tid = kernel32.GetCurrentThreadId()
+        fg_tid = user32.GetWindowThreadProcessId(fg_hwnd, None) if fg_hwnd else 0
+
+        attached = False
+        if fg_tid and fg_tid != cur_tid:
+            attached = bool(user32.AttachThreadInput(fg_tid, cur_tid, True))
+        try:
+            user32.BringWindowToTop(hwnd)
+            user32.SetForegroundWindow(hwnd)
+            user32.SetFocus(hwnd)
+        finally:
+            if attached:
+                user32.AttachThreadInput(fg_tid, cur_tid, False)
+    except Exception:
+        pass
 
 
 def grab_virtual_desktop() -> tuple[QPixmap, QRect, float]:
@@ -108,6 +164,7 @@ class CropOverlay(QWidget):
         self._dpr = max(1.0, float(dpr))
 
         self._dragging = False
+        self._finished = False
         self._origin = QPoint()
         self._current = QPoint()
         self._cursor_pos = QPoint(-1, -1)
@@ -117,18 +174,21 @@ class CropOverlay(QWidget):
             | Qt.WindowType.WindowStaysOnTopHint
             | Qt.WindowType.Tool
         )
-        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setMouseTracking(True)
         self.setCursor(Qt.CursorShape.CrossCursor)
         self.setGeometry(virtual_rect)
 
     def show_overlay(self) -> None:
-        """Display the overlay covering the full virtual desktop."""
+        """Display the overlay covering the full virtual desktop with reliable foreground focus."""
         self.setGeometry(self._virtual_rect)
         self.show()
+        # Re-apply exact virtual geometry after show() so multi-monitor bounds aren't clamped
+        self.setGeometry(self._virtual_rect)
         self.raise_()
         self.activateWindow()
-        self.setFocus()
+        self.setFocus(Qt.FocusReason.ActiveWindowFocusReason)
+        bring_window_to_front_win32(self, topmost=True)
 
     def _selection_rect_logical(self) -> QRect:
         if not self._dragging:
@@ -290,8 +350,10 @@ class CropOverlay(QWidget):
 
         cropped = self._desktop_pixmap.copy(phys)
         cropped.setDevicePixelRatio(1.0)
-        self.close()
+        self._finished = True
+        self.hide()
         self.regionCaptured.emit(cropped)
+        self.deleteLater()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         if event.key() == Qt.Key.Key_Escape:
@@ -299,7 +361,19 @@ class CropOverlay(QWidget):
             return
         super().keyPressEvent(event)
 
+    def closeEvent(self, event: QCloseEvent) -> None:
+        # Ensure cancellation signal always fires if closed externally (e.g. Alt+F4)
+        if not self._finished:
+            self._finished = True
+            self._dragging = False
+            self.captureCancelled.emit()
+        super().closeEvent(event)
+
     def _cancel(self) -> None:
+        if self._finished:
+            return
+        self._finished = True
         self._dragging = False
-        self.close()
+        self.hide()
         self.captureCancelled.emit()
+        self.deleteLater()

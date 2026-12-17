@@ -36,7 +36,12 @@ from PyQt6.QtWidgets import (
 )
 
 from canvas import AnnotationScene, AnnotationView, Tool
-from capture import CropOverlay, grab_primary_screen_normalized, grab_virtual_desktop
+from capture import (
+    CropOverlay,
+    bring_window_to_front_win32,
+    grab_primary_screen_normalized,
+    grab_virtual_desktop,
+)
 from commands import PropertyChangeCommand
 from hotkeys import DEFAULT_CAPTURE_SHORTCUT, GlobalHotkeyManager, HotkeySettingsDialog
 from icons import (
@@ -223,6 +228,7 @@ class MainWindow(QMainWindow):
 
         self._app_dir = Path(__file__).resolve().parent
         self._overlay: CropOverlay | None = None
+        self._capturing = False
         self._last_save_dir = str(Path.home() / "Pictures")
         self._syncing_controls = False
         self._latest_update_info: UpdateInfo | None = None
@@ -777,26 +783,47 @@ class MainWindow(QMainWindow):
 
     def start_region_capture(self) -> None:
         """Hide window briefly, capture virtual desktop, and open interactive crop overlay."""
-        if self._overlay is not None:
+        # Guard against double-triggering (e.g. rapid F9 presses) or modal dialog deadlock
+        if self._capturing or self._overlay is not None:
             return
+        if QApplication.activeModalWidget() is not None:
+            return
+
+        self._capturing = True
+        # Pause global hotkey while capturing so pressing F9 again cannot re-enter
+        self._global_hotkey.unregister()
+
         self.scene.finish_active_text_editing()
-        self.hide()
-        QApplication.processEvents()
-        # Allow OS compositor ~240ms to finish hiding the main window cleanly
-        QTimer.singleShot(240, self._launch_crop_overlay)
+        was_visible = self.isVisible() and not self.isMinimized()
+        if was_visible:
+            self.hide()
+        # Allow OS compositor to finish hiding the main window cleanly (shorter if already hidden)
+        delay_ms = 240 if was_visible else 40
+        QTimer.singleShot(delay_ms, self._launch_crop_overlay)
 
     def open_shortcut_settings(self) -> None:
         """Open dialog to change the Capture Region shortcut and toggle Global Windows Hotkey."""
+        # Pause global hotkey while recording a new shortcut so pressing the current key doesn't trigger capture
+        self._global_hotkey.unregister()
         dlg = HotkeySettingsDialog(
             current_shortcut=self._capture_shortcut,
             global_enabled=self._global_hotkey_enabled,
             status_text=self._global_hotkey_status,
             parent=self,
         )
-        if dlg.exec() == HotkeySettingsDialog.DialogCode.Accepted:
+        accepted = dlg.exec() == HotkeySettingsDialog.DialogCode.Accepted
+        if accepted:
             self.set_capture_shortcut(
                 dlg.selected_shortcut(),
                 global_enabled=dlg.global_hotkey_enabled(),
+            )
+        else:
+            # Re-enable previous global hotkey if user cancelled dialog
+            self._apply_capture_shortcut(
+                self._capture_shortcut,
+                self._global_hotkey_enabled,
+                persist=False,
+                notify=False,
             )
 
     def set_capture_shortcut(
@@ -820,14 +847,19 @@ class MainWindow(QMainWindow):
         self._capture_shortcut = cleaned
         self._global_hotkey_enabled = bool(global_enabled)
 
-        if self._act_capture_region is not None:
-            self._act_capture_region.setShortcut(QKeySequence(cleaned))
-
         if self._global_hotkey_enabled:
             ok, msg = self._global_hotkey.register(cleaned)
         else:
             self._global_hotkey.unregister()
-            ok, msg = True, f"In-app shortcut '{cleaned}' active (global hotkey disabled)."
+            ok, msg = False, f"In-app shortcut '{cleaned}' active (global hotkey disabled)."
+
+        # Avoid duplicate QAction + WM_HOTKEY firing at the same time:
+        # Only bind the in-app QAction shortcut if Global Windows Hotkey is NOT registered.
+        if self._act_capture_region is not None:
+            if self._global_hotkey.is_registered:
+                self._act_capture_region.setShortcut(QKeySequence())
+            else:
+                self._act_capture_region.setShortcut(QKeySequence(cleaned))
 
         self._global_hotkey_status = msg
         self.btn_shortcut.setText(f"Hotkey: {cleaned}")
@@ -902,10 +934,20 @@ class MainWindow(QMainWindow):
         self._cleanup_resources()
         super().closeEvent(event)
 
+    def _resume_global_hotkey_after_capture(self) -> None:
+        self._capturing = False
+        if self._global_hotkey_enabled:
+            self._global_hotkey.register(self._capture_shortcut)
+            if self._act_capture_region is not None and self._global_hotkey.is_registered:
+                self._act_capture_region.setShortcut(QKeySequence())
+
     def _launch_crop_overlay(self) -> None:
+        if self._overlay is not None:
+            return
         desktop_pix, virtual_rect, dpr = grab_virtual_desktop()
         if desktop_pix.isNull():
-            self.show()
+            self._resume_global_hotkey_after_capture()
+            self.restore_from_tray()
             QMessageBox.warning(self, "Capture Failed", "Could not capture screen.")
             return
 
@@ -916,31 +958,34 @@ class MainWindow(QMainWindow):
 
     def _on_region_captured(self, pixmap: QPixmap) -> None:
         self._overlay = None
+        self._resume_global_hotkey_after_capture()
+        self.restore_from_tray()
         self.load_pixmap(pixmap)
-        self.showNormal()
-        self.raise_()
-        self.activateWindow()
         self._notify(f"Captured {pixmap.width()} × {pixmap.height()} px region")
 
     def _on_capture_cancelled(self) -> None:
         self._overlay = None
-        self.showNormal()
-        self.raise_()
-        self.activateWindow()
+        self._resume_global_hotkey_after_capture()
+        self.restore_from_tray()
         self._notify("Screen capture cancelled")
 
     def capture_full_screen(self) -> None:
         """Hide window briefly and capture the entire primary display."""
+        if self._capturing or self._overlay is not None:
+            return
+        self._capturing = True
+        self._global_hotkey.unregister()
         self.scene.finish_active_text_editing()
-        self.hide()
-        QApplication.processEvents()
-        QTimer.singleShot(240, self._finish_full_screen_capture)
+        was_visible = self.isVisible() and not self.isMinimized()
+        if was_visible:
+            self.hide()
+        delay_ms = 240 if was_visible else 40
+        QTimer.singleShot(delay_ms, self._finish_full_screen_capture)
 
     def _finish_full_screen_capture(self) -> None:
         pix = grab_primary_screen_normalized()
-        self.showNormal()
-        self.raise_()
-        self.activateWindow()
+        self._resume_global_hotkey_after_capture()
+        self.restore_from_tray()
         if pix.isNull():
             QMessageBox.warning(self, "Capture Failed", "Could not capture primary screen.")
             return
@@ -1156,10 +1201,11 @@ class MainWindow(QMainWindow):
             self.restore_from_tray()
 
     def restore_from_tray(self) -> None:
-        """Bring SnapMark back from the Windows System Tray."""
+        """Bring SnapMark back from the Windows System Tray to the foreground."""
         self.showNormal()
         self.raise_()
         self.activateWindow()
+        bring_window_to_front_win32(self, topmost=False)
 
     def _open_update_from_tray(self) -> None:
         self.restore_from_tray()

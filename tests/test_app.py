@@ -320,6 +320,27 @@ class SnapMarkTests(unittest.TestCase):
         self.assertTrue(ev2.isAccepted())
         self.assertTrue(dummy_tray.hidden)
 
+    def test_f9_capture_reentrancy_and_overlay_cleanup(self) -> None:
+        # Simulate F9 double-fire: second call while _capturing=True must be ignored
+        self.window.set_capture_shortcut("F9", global_enabled=False)
+        self.window.start_region_capture()
+        self.assertTrue(self.window._capturing)
+
+        # Calling start_region_capture() again immediately must NOT break lock or launch twice
+        self.window.start_region_capture()
+        self.assertTrue(self.window._capturing)
+
+        # Simulate overlay opening and being closed externally (e.g., Alt+F4 / Esc)
+        desktop = make_split_test_pixmap(400, 300)
+        overlay = CropOverlay(desktop, QRect(0, 0, 400, 300), dpr=1.0)
+        self.window._overlay = overlay
+        overlay.captureCancelled.connect(self.window._on_capture_cancelled)
+        overlay.close()
+
+        # Lock and overlay reference must be cleanly released so future captures work
+        self.assertIsNone(self.window._overlay)
+        self.assertFalse(self.window._capturing)
+
 
 if __name__ == "__main__":
     unittest.main()
