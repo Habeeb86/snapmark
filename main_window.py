@@ -53,7 +53,7 @@ from icons import (
     icon_select,
     icon_text,
 )
-from ocr import OcrResultData, OcrWorker, list_ocr_languages
+from ocr import DEFAULT_OCR_LANGUAGE, OcrResultData, OcrWorker, has_rapidocr, list_ocr_languages
 from updater import UpdateCheckWorker, UpdateDialog, UpdateInfo
 from version import APP_VERSION
 
@@ -250,7 +250,11 @@ class MainWindow(QMainWindow):
         self._auto_ocr_enabled: bool = (
             str(self._settings.value("auto_ocr_enabled", "true")).lower() == "true"
         )
-        self._ocr_language: str = str(self._settings.value("ocr_language", "auto"))
+        saved_ocr_lang = str(self._settings.value("ocr_language", DEFAULT_OCR_LANGUAGE))
+        # Upgrade legacy 'auto' setting from v1.1.x to built-in Thai+English OCR
+        self._ocr_language: str = (
+            DEFAULT_OCR_LANGUAGE if saved_ocr_lang == "auto" else saved_ocr_lang
+        )
         self._global_hotkey_status: str = ""
         self._global_hotkey = GlobalHotkeyManager(self.start_region_capture)
         self._act_capture_region: QAction | None = None
@@ -581,7 +585,7 @@ class MainWindow(QMainWindow):
         lang_row = QHBoxLayout()
         lang_row.setSpacing(6)
         self.combo_ocr_lang = QComboBox(panel)
-        self.combo_ocr_lang.addItem("Auto (Windows OCR)", "auto")
+        self.combo_ocr_lang.addItem("Thai + English (Built-in AI)", DEFAULT_OCR_LANGUAGE)
         self.combo_ocr_lang.setToolTip("Choose OCR recognition language")
         self.combo_ocr_lang.currentIndexChanged.connect(self._on_ocr_lang_changed)
         lang_row.addWidget(self.combo_ocr_lang, 1)
@@ -1033,29 +1037,25 @@ class MainWindow(QMainWindow):
         langs = list_ocr_languages()
         self.combo_ocr_lang.blockSignals(True)
         self.combo_ocr_lang.clear()
-        self.combo_ocr_lang.addItem("Auto (Windows OCR)", "auto")
-        has_thai = False
         for entry in langs:
             tag = str(entry.get("tag", ""))
             name = str(entry.get("name", tag))
             if tag:
-                self.combo_ocr_lang.addItem(f"{name} ({tag})", tag)
-                if tag.lower().startswith("th"):
-                    has_thai = True
+                self.combo_ocr_lang.addItem(name, tag)
         idx = self.combo_ocr_lang.findData(self._ocr_language)
         self.combo_ocr_lang.setCurrentIndex(idx if idx >= 0 else 0)
         self.combo_ocr_lang.blockSignals(False)
 
-        if not has_thai:
+        if not has_rapidocr():
             self.lbl_ocr_tip.setText(
-                "Tip: To read Thai text too, add Thai in Windows Settings → Time & Language → Language."
+                "Tip: Run install.bat or pip install rapidocr onnxruntime for built-in Thai+English OCR."
             )
             self.lbl_ocr_tip.setVisible(True)
         else:
             self.lbl_ocr_tip.setVisible(False)
 
     def _on_ocr_lang_changed(self, _index: int) -> None:
-        lang = str(self.combo_ocr_lang.currentData() or "auto")
+        lang = str(self.combo_ocr_lang.currentData() or DEFAULT_OCR_LANGUAGE)
         self._ocr_language = lang
         self._settings.setValue("ocr_language", lang)
 
@@ -1086,9 +1086,13 @@ class MainWindow(QMainWindow):
 
         self.ocr_panel.setVisible(True)
         self.btn_ocr_rescan.setEnabled(False)
-        self.lbl_ocr_status.setText("Reading text from screenshot...")
+        self.lbl_ocr_status.setText("Reading text (Thai + English)...")
 
-        lang = str(self.combo_ocr_lang.currentData() or self._ocr_language or "auto")
+        lang = str(
+            self.combo_ocr_lang.currentData()
+            or self._ocr_language
+            or DEFAULT_OCR_LANGUAGE
+        )
         self._ocr_worker = OcrWorker(self.scene.base_image, language_tag=lang, parent=self)
         self._ocr_worker.finishedOk.connect(self._on_ocr_finished)
         self._ocr_worker.failed.connect(self._on_ocr_failed)

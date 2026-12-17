@@ -41,7 +41,7 @@ from items import (
     TextAnnotationItem,
 )
 from main_window import MainWindow
-from ocr import OcrResultData
+from ocr import DEFAULT_OCR_LANGUAGE, OcrResultData, group_boxes_into_lines, has_rapidocr
 from updater import (
     apply_update_from_zip,
     extract_version_from_source,
@@ -340,6 +340,20 @@ class SnapMarkTests(unittest.TestCase):
         # Lock and overlay reference must be cleanly released so future captures work
         self.assertIsNone(self.window._overlay)
         self.assertFalse(self.window._capturing)
+
+    def test_thai_ocr_default_and_line_grouping(self) -> None:
+        self.assertEqual(DEFAULT_OCR_LANGUAGE, "th+en")
+        self.assertTrue(has_rapidocr())
+
+        # Verify horizontal boxes on same baseline merge left-to-right into one line
+        boxes = [
+            [[200, 10], [320, 10], [320, 40], [200, 40]],  # right word on line 1
+            [[20, 12], [180, 12], [180, 42], [20, 42]],    # left word on line 1
+            [[20, 80], [300, 80], [300, 110], [20, 110]],  # line 2
+        ]
+        txts = ["SnapMark", "สวัสดี", "ทดสอบภาษาไทย 2026"]
+        lines = group_boxes_into_lines(boxes, txts)
+        self.assertEqual(lines, ["สวัสดี SnapMark", "ทดสอบภาษาไทย 2026"])
 
 
 if __name__ == "__main__":

@@ -24,9 +24,10 @@ A native desktop screen capture and non-destructive, object-based image annotati
    - **Copy to Clipboard (`Ctrl+C`)** as PNG + native image data.
    - **Save PNG (`Ctrl+S`)** with a pre-filled timestamped filename (`screenshot_YYYY-MM-DD_HH-MM-SS.png`).
 
-5. **In-App OCR Text Extraction (Windows Built-In OCR)**
-   - Automatically reads text from every captured/opened screenshot and displays it inside the right-hand **Extracted Text (OCR)** panel (`Ctrl+E` to toggle).
-   - Supports language selection across all installed Windows OCR languages (including English & Thai when installed in Windows Settings), with **Copy Text** and **Save `.txt…`** actions.
+5. **In-App Thai + English OCR Text Extraction (Built-In AI + Windows OCR)**
+   - Built-in **Thai + English OCR** powered by **RapidOCR (PP-OCRv5 ONNX)** — reads mixed Thai, English, and numbers out of the box without requiring any Windows language pack!
+   - Automatically reads text from every captured/opened screenshot and displays it inside the right-hand **Extracted Text (OCR)** panel (`Ctrl+E` to toggle), with **Copy Text** and **Save `.txt…`** actions.
+   - Also supports switching to **English Only** or **Windows Built-in OCR** from the language dropdown.
 
 6. **Windows System Tray & Background Mode**
    - Lives in the Windows System Tray (Notification Area `^`) with quick actions: Capture Region, Capture Full Screen, Open Window, Check for Updates, and Quit.
