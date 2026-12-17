@@ -19,15 +19,15 @@ A native desktop screen capture and non-destructive, object-based image annotati
    - **Dynamic Privacy Blur (`B`)**: Drag over sensitive areas for **Pixelate (Mosaic)** or **Gaussian Blur**. Moving or resizing a blur box dynamically recalculates pixels from the underlying base screenshot in real time.
    - **Styling & History**: Quick color swatches + custom color picker, stroke width / font size / blur intensity sliders (live-updates selected objects), plus full undoable **Undo (`Ctrl+Z`)**, **Redo (`Ctrl+Y`)**, **Delete**, and **Clear All**.
 
-4. **Clean PNG Export**
+4. **Instant Auto-Copy & Clean PNG Export**
+   - Every captured screenshot (Region or Full Screen) is **automatically copied to the clipboard** so you can press `Ctrl+V` immediately in any app.
+   - If you add annotations (shapes, arrows, text, or blur), click **Copy to Clipboard (`Ctrl+C`)** to copy the updated clean PNG.
    - Automatically commits active inline text edits and deselects all selection bounding boxes and resize handles before rendering.
-   - **Copy to Clipboard (`Ctrl+C`)** as PNG + native image data.
    - **Save PNG (`Ctrl+S`)** with a pre-filled timestamped filename (`screenshot_YYYY-MM-DD_HH-MM-SS.png`).
 
-5. **In-App Thai + English OCR Text Extraction (Built-In AI + Windows OCR)**
+5. **In-App Thai + English OCR & Multilingual Translation**
    - Built-in **Thai + English OCR** powered by **RapidOCR (PP-OCRv5 ONNX)** — reads mixed Thai, English, and numbers out of the box without requiring any Windows language pack!
-   - Automatically reads text from every captured/opened screenshot and displays it inside the right-hand **Extracted Text (OCR)** panel (`Ctrl+E` to toggle), with **Copy Text** and **Save `.txt…`** actions.
-   - Also supports switching to **English Only** or **Windows Built-in OCR** from the language dropdown.
+   - Built-in **Translate Text** section right inside the side panel (`Ctrl+E`): auto-detects source language and translates into 19+ selectable target languages (Thai, English, Japanese, Chinese, Korean, Vietnamese, French, German, Spanish, etc.) with optional **Auto-translate**, **Copy Translation**, and **Save `.txt…`**.
 
 6. **Windows System Tray & Background Mode**
    - Lives in the Windows System Tray (Notification Area `^`) with quick actions: Capture Region, Capture Full Screen, Open Window, Check for Updates, and Quit.

@@ -54,6 +54,12 @@ from icons import (
     icon_text,
 )
 from ocr import DEFAULT_OCR_LANGUAGE, OcrResultData, OcrWorker, has_rapidocr, list_ocr_languages
+from translator import (
+    DEFAULT_TARGET_LANGUAGE,
+    TARGET_LANGUAGES,
+    TranslateResult,
+    TranslateWorker,
+)
 from updater import UpdateCheckWorker, UpdateDialog, UpdateInfo
 from version import APP_VERSION
 
@@ -97,7 +103,7 @@ QFrame#OcrPanel {
     background-color: #111827;
     border-left: 1px solid #1e293b;
 }
-QPlainTextEdit#OcrTextEdit {
+QPlainTextEdit#OcrTextEdit, QPlainTextEdit#TranslateTextEdit {
     background-color: #0f172a;
     color: #f1f5f9;
     border: 1px solid #1e293b;
@@ -234,6 +240,7 @@ class MainWindow(QMainWindow):
         self._latest_update_info: UpdateInfo | None = None
         self._bg_update_worker: UpdateCheckWorker | None = None
         self._ocr_worker: OcrWorker | None = None
+        self._translate_worker: TranslateWorker | None = None
         self._force_quit = False
         self._tray_notified_once = False
         self._tray: QSystemTrayIcon | None = None
@@ -254,6 +261,12 @@ class MainWindow(QMainWindow):
         # Upgrade legacy 'auto' setting from v1.1.x to built-in Thai+English OCR
         self._ocr_language: str = (
             DEFAULT_OCR_LANGUAGE if saved_ocr_lang == "auto" else saved_ocr_lang
+        )
+        self._translate_target: str = str(
+            self._settings.value("translate_target", DEFAULT_TARGET_LANGUAGE)
+        )
+        self._auto_translate_enabled: bool = (
+            str(self._settings.value("auto_translate_enabled", "false")).lower() == "true"
         )
         self._global_hotkey_status: str = ""
         self._global_hotkey = GlobalHotkeyManager(self.start_region_capture)
@@ -385,8 +398,10 @@ class MainWindow(QMainWindow):
 
         layout.addStretch(1)
 
-        self.btn_ocr = QPushButton("Extract Text")
-        self.btn_ocr.setToolTip("Read text from the captured image using OCR (Ctrl+E)")
+        self.btn_ocr = QPushButton("OCR / Translate")
+        self.btn_ocr.setToolTip(
+            "Extract text (OCR) and translate to another language (Ctrl+E)"
+        )
         self.btn_ocr.clicked.connect(self.toggle_or_run_ocr)
         layout.addWidget(self.btn_ocr)
 
@@ -561,12 +576,12 @@ class MainWindow(QMainWindow):
     def _build_ocr_panel(self) -> QFrame:
         panel = QFrame(self)
         panel.setObjectName("OcrPanel")
-        panel.setFixedWidth(320)
+        panel.setFixedWidth(350)
         layout = QVBoxLayout(panel)
-        layout.setContentsMargins(12, 12, 12, 12)
-        layout.setSpacing(8)
+        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setSpacing(7)
 
-        # Header row
+        # ---- OCR Header ----
         header = QHBoxLayout()
         title = QLabel("Extracted Text (OCR)")
         title.setStyleSheet("font-size: 14px; font-weight: 700; color: #f8fafc;")
@@ -576,7 +591,7 @@ class MainWindow(QMainWindow):
         btn_hide = QPushButton("×")
         btn_hide.setFixedSize(26, 26)
         btn_hide.setStyleSheet("padding: 0; font-size: 16px; font-weight: 700;")
-        btn_hide.setToolTip("Hide OCR panel")
+        btn_hide.setToolTip("Hide OCR & Translate panel")
         btn_hide.clicked.connect(lambda: self.ocr_panel.setVisible(False))
         header.addWidget(btn_hide)
         layout.addLayout(header)
@@ -619,7 +634,7 @@ class MainWindow(QMainWindow):
         self.lbl_ocr_tip.setVisible(False)
         layout.addWidget(self.lbl_ocr_tip)
 
-        # Copy & Save .txt actions
+        # Copy & Save .txt actions for OCR
         act_row = QHBoxLayout()
         act_row.setSpacing(8)
         self.btn_ocr_copy = QPushButton("Copy Text", panel)
@@ -631,6 +646,67 @@ class MainWindow(QMainWindow):
         self.btn_ocr_save.clicked.connect(self.save_ocr_text)
         act_row.addWidget(self.btn_ocr_save, 1)
         layout.addLayout(act_row)
+
+        # ---- Horizontal Divider ----
+        hdiv = QFrame(panel)
+        hdiv.setObjectName("Divider")
+        hdiv.setFixedHeight(1)
+        layout.addWidget(hdiv)
+
+        # ---- Translation Section ----
+        tr_header = QHBoxLayout()
+        tr_title = QLabel("Translate Text")
+        tr_title.setStyleSheet("font-size: 13px; font-weight: 700; color: #f8fafc;")
+        tr_header.addWidget(tr_title)
+        tr_header.addStretch(1)
+
+        self.chk_auto_translate = QCheckBox("Auto", panel)
+        self.chk_auto_translate.setChecked(self._auto_translate_enabled)
+        self.chk_auto_translate.setToolTip("Automatically translate after OCR finishes")
+        self.chk_auto_translate.setStyleSheet("color: #cbd5e1; font-size: 11px;")
+        self.chk_auto_translate.toggled.connect(self._on_auto_translate_toggled)
+        tr_header.addWidget(self.chk_auto_translate)
+        layout.addLayout(tr_header)
+
+        tr_row = QHBoxLayout()
+        tr_row.setSpacing(6)
+        self.combo_translate_lang = QComboBox(panel)
+        for code, label in TARGET_LANGUAGES:
+            self.combo_translate_lang.addItem(label, code)
+        idx = self.combo_translate_lang.findData(self._translate_target)
+        self.combo_translate_lang.setCurrentIndex(idx if idx >= 0 else 0)
+        self.combo_translate_lang.setToolTip("Choose target language for translation")
+        self.combo_translate_lang.currentIndexChanged.connect(self._on_translate_lang_changed)
+        tr_row.addWidget(self.combo_translate_lang, 1)
+
+        self.btn_translate = QPushButton("Translate", panel)
+        self.btn_translate.setObjectName("PrimaryButton")
+        self.btn_translate.setToolTip("Translate extracted text to the selected language")
+        self.btn_translate.clicked.connect(self.run_translation)
+        tr_row.addWidget(self.btn_translate)
+        layout.addLayout(tr_row)
+
+        self.lbl_translate_status = QLabel("Select a target language and click Translate.")
+        self.lbl_translate_status.setWordWrap(True)
+        self.lbl_translate_status.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        layout.addWidget(self.lbl_translate_status)
+
+        self.translate_text_edit = QPlainTextEdit(panel)
+        self.translate_text_edit.setObjectName("TranslateTextEdit")
+        self.translate_text_edit.setPlaceholderText("Translated text will appear here...")
+        layout.addWidget(self.translate_text_edit, 1)
+
+        tr_act_row = QHBoxLayout()
+        tr_act_row.setSpacing(8)
+        self.btn_translate_copy = QPushButton("Copy Translation", panel)
+        self.btn_translate_copy.clicked.connect(self.copy_translated_text)
+        tr_act_row.addWidget(self.btn_translate_copy, 1)
+
+        self.btn_translate_save = QPushButton("Save .txt…", panel)
+        self.btn_translate_save.setObjectName("SuccessButton")
+        self.btn_translate_save.clicked.connect(self.save_translated_text)
+        tr_act_row.addWidget(self.btn_translate_save, 1)
+        layout.addLayout(tr_act_row)
 
         return panel
 
@@ -965,7 +1041,11 @@ class MainWindow(QMainWindow):
         self._resume_global_hotkey_after_capture()
         self.restore_from_tray()
         self.load_pixmap(pixmap)
-        self._notify(f"Captured {pixmap.width()} × {pixmap.height()} px region")
+        # Immediately copy captured screenshot to clipboard so user can press Ctrl+V right away
+        self.copy_to_clipboard(silent=True)
+        self._notify(
+            f"Captured {pixmap.width()} × {pixmap.height()} px — copied to clipboard (ready to Ctrl+V)"
+        )
 
     def _on_capture_cancelled(self) -> None:
         self._overlay = None
@@ -994,7 +1074,11 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Capture Failed", "Could not capture primary screen.")
             return
         self.load_pixmap(pix)
-        self._notify(f"Captured full screen ({pix.width()} × {pix.height()} px)")
+        # Immediately copy captured full screen to clipboard for instant Ctrl+V
+        self.copy_to_clipboard(silent=True)
+        self._notify(
+            f"Captured full screen ({pix.width()} × {pix.height()} px) — copied to clipboard (ready to Ctrl+V)"
+        )
 
     def open_image_file(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
@@ -1018,6 +1102,9 @@ class MainWindow(QMainWindow):
         self.scene.set_base_pixmap(pixmap)
         self.stack.setCurrentWidget(self.view)
         self.lbl_dims.setText(f"{pixmap.width()} × {pixmap.height()} px")
+        if hasattr(self, "translate_text_edit"):
+            self.translate_text_edit.clear()
+            self.lbl_translate_status.setText("Select a target language and click Translate.")
         self._refresh_action_states()
         QTimer.singleShot(0, self.view.zoom_fit)
 
@@ -1106,7 +1193,8 @@ class MainWindow(QMainWindow):
             self.lbl_ocr_status.setText(
                 f"Detected {line_count} line(s) • Language: {result.language}"
             )
-            self._notify(f"Extracted {line_count} line(s) of text ({result.language})")
+            if self._auto_translate_enabled:
+                self.run_translation()
         else:
             self.lbl_ocr_status.setText(
                 f"No text detected (Language: {result.language})."
@@ -1146,6 +1234,106 @@ class MainWindow(QMainWindow):
         file_path, _ = QFileDialog.getSaveFileName(
             self,
             "Save Extracted Text",
+            suggested,
+            "Text File (*.txt);;All Files (*)",
+        )
+        if not file_path:
+            return False
+        if not file_path.lower().endswith(".txt"):
+            file_path += ".txt"
+
+        try:
+            Path(file_path).write_text(text, encoding="utf-8")
+        except OSError as exc:
+            QMessageBox.critical(self, "Save Failed", f"Could not save text file:\n{exc}")
+            return False
+
+        self._last_save_dir = str(Path(file_path).parent)
+        self._notify(f"Saved {Path(file_path).name}")
+        return True
+
+    # =========================================================================
+    # Text Translation (Multilingual)
+    # =========================================================================
+
+    def _on_translate_lang_changed(self, _index: int) -> None:
+        code = str(self.combo_translate_lang.currentData() or DEFAULT_TARGET_LANGUAGE)
+        self._translate_target = code
+        self._settings.setValue("translate_target", code)
+
+    def _on_auto_translate_toggled(self, checked: bool) -> None:
+        self._auto_translate_enabled = bool(checked)
+        self._settings.setValue("auto_translate_enabled", "true" if checked else "false")
+
+    def run_translation(self) -> None:
+        """Translate the current text in the OCR box into the selected target language."""
+        src_text = self.ocr_text_edit.toPlainText().strip()
+        if not src_text:
+            self.lbl_translate_status.setText("No text to translate. Scan or type text above first.")
+            return
+
+        if self._translate_worker is not None and self._translate_worker.isRunning():
+            return
+
+        target_code = str(
+            self.combo_translate_lang.currentData()
+            or self._translate_target
+            or DEFAULT_TARGET_LANGUAGE
+        )
+        target_label = self.combo_translate_lang.currentText() or target_code
+
+        self.btn_translate.setEnabled(False)
+        self.lbl_translate_status.setText(f"Translating to {target_label}...")
+
+        self._translate_worker = TranslateWorker(
+            src_text, target_lang=target_code, source_lang="auto", parent=self
+        )
+        self._translate_worker.finishedOk.connect(self._on_translation_finished)
+        self._translate_worker.failed.connect(self._on_translation_failed)
+        self._translate_worker.start()
+
+    def _on_translation_finished(self, result: TranslateResult) -> None:
+        self.btn_translate.setEnabled(True)
+        self.translate_text_edit.setPlainText(result.translated_text)
+        self.lbl_translate_status.setText(
+            f"Translated ({result.source_lang} → {result.target_lang})"
+        )
+
+    def _on_translation_failed(self, err: str) -> None:
+        self.btn_translate.setEnabled(True)
+        self.lbl_translate_status.setText(f"Translate error: {err}")
+
+    def copy_translated_text(self) -> bool:
+        text = self.translate_text_edit.toPlainText()
+        if not text.strip():
+            self._notify("No translated text to copy")
+            return False
+        cb = QApplication.clipboard()
+        if cb is None:
+            return False
+        cb.setText(text)
+        self._notify("Copied translated text to clipboard")
+        return True
+
+    def default_translation_filename(self) -> str:
+        stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+        code = str(self.combo_translate_lang.currentData() or self._translate_target or "txt")
+        return f"translated_{code}_{stamp}.txt"
+
+    def save_translated_text(self) -> bool:
+        text = self.translate_text_edit.toPlainText()
+        if not text.strip():
+            self._notify("No translated text to save")
+            return False
+
+        default_dir = Path(self._last_save_dir)
+        if not default_dir.exists():
+            default_dir = Path.home()
+        suggested = str(default_dir / self.default_translation_filename())
+
+        file_path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Save Translated Text",
             suggested,
             "Text File (*.txt);;All Files (*)",
         )
@@ -1233,6 +1421,9 @@ class MainWindow(QMainWindow):
         if self._ocr_worker is not None and self._ocr_worker.isRunning():
             self._ocr_worker.quit()
             self._ocr_worker.wait(500)
+        if self._translate_worker is not None and self._translate_worker.isRunning():
+            self._translate_worker.quit()
+            self._translate_worker.wait(500)
 
     # =========================================================================
     # Styling & Slider Sync (with smooth Undo grouping)
@@ -1359,7 +1550,7 @@ class MainWindow(QMainWindow):
     # Clean Export (Copy to Clipboard & Save Timestamped PNG)
     # =========================================================================
 
-    def copy_to_clipboard(self) -> bool:
+    def copy_to_clipboard(self, silent: bool = False) -> bool:
         """Deselect all objects and copy clean rendered PNG image to system clipboard."""
         image = self.scene.render_clean_image()
         if image.isNull():
@@ -1381,7 +1572,10 @@ class MainWindow(QMainWindow):
         mime.setData("image/png", ba)
         clipboard.setMimeData(mime)
 
-        self._notify(f"Copied clean PNG ({image.width()} × {image.height()} px) to clipboard")
+        if not silent:
+            self._notify(
+                f"Copied clean PNG ({image.width()} × {image.height()} px) to clipboard"
+            )
         return True
 
     def default_export_filename(self) -> str:
@@ -1422,12 +1616,17 @@ class MainWindow(QMainWindow):
     # Safe Shortcut & State Handlers
     # =========================================================================
 
-    def _is_ocr_text_focused(self) -> bool:
-        return hasattr(self, "ocr_text_edit") and self.ocr_text_edit.hasFocus()
+    def _focused_side_text_edit(self) -> QPlainTextEdit | None:
+        if hasattr(self, "ocr_text_edit") and self.ocr_text_edit.hasFocus():
+            return self.ocr_text_edit
+        if hasattr(self, "translate_text_edit") and self.translate_text_edit.hasFocus():
+            return self.translate_text_edit
+        return None
 
     def _safe_undo(self) -> None:
-        if self._is_ocr_text_focused():
-            self.ocr_text_edit.undo()
+        side = self._focused_side_text_edit()
+        if side is not None:
+            side.undo()
             return
         editor = self.scene.active_text_editor()
         if editor is not None:
@@ -1436,8 +1635,9 @@ class MainWindow(QMainWindow):
         self.scene.undo_stack.undo()
 
     def _safe_redo(self) -> None:
-        if self._is_ocr_text_focused():
-            self.ocr_text_edit.redo()
+        side = self._focused_side_text_edit()
+        if side is not None:
+            side.redo()
             return
         editor = self.scene.active_text_editor()
         if editor is not None:
@@ -1446,8 +1646,9 @@ class MainWindow(QMainWindow):
         self.scene.undo_stack.redo()
 
     def _safe_copy(self) -> None:
-        if self._is_ocr_text_focused():
-            self.ocr_text_edit.copy()
+        side = self._focused_side_text_edit()
+        if side is not None:
+            side.copy()
             return
         editor = self.scene.active_text_editor()
         if editor is not None:
@@ -1459,9 +1660,9 @@ class MainWindow(QMainWindow):
             self.copy_to_clipboard()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
-        # Single-key tool switching only when NOT typing in inline text or OCR text box
+        # Single-key tool switching only when NOT typing in inline text or OCR/Translate text boxes
         if (
-            not self._is_ocr_text_focused()
+            self._focused_side_text_edit() is None
             and self.scene.active_text_editor() is None
             and event.modifiers() == Qt.KeyboardModifier.NoModifier
         ):

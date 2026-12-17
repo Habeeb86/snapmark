@@ -42,6 +42,7 @@ from items import (
 )
 from main_window import MainWindow
 from ocr import DEFAULT_OCR_LANGUAGE, OcrResultData, group_boxes_into_lines, has_rapidocr
+from translator import DEFAULT_TARGET_LANGUAGE, TARGET_LANGUAGES, TranslateResult, split_text_chunks
 from updater import (
     apply_update_from_zip,
     extract_version_from_source,
@@ -354,6 +355,58 @@ class SnapMarkTests(unittest.TestCase):
         txts = ["SnapMark", "สวัสดี", "ทดสอบภาษาไทย 2026"]
         lines = group_boxes_into_lines(boxes, txts)
         self.assertEqual(lines, ["สวัสดี SnapMark", "ทดสอบภาษาไทย 2026"])
+
+    def test_auto_copy_on_capture_and_manual_recopy_after_annotation(self) -> None:
+        cb = QApplication.clipboard()
+        cb.clear()
+
+        # Simulate region capture completing -> clipboard must immediately receive PNG for Ctrl+V
+        captured_pix = make_split_test_pixmap(320, 200)
+        self.window._on_region_captured(captured_pix)
+        mime = cb.mimeData()
+        self.assertTrue(mime.hasImage())
+        self.assertTrue(mime.hasFormat("image/png"))
+        before_bytes = bytes(mime.data("image/png"))
+
+        # Adding an annotation must NOT silently overwrite clipboard until user clicks Copy
+        rect_item = RectAnnotationItem(QRectF(20, 20, 120, 80), QColor("#22c55e"), 5)
+        self.scene.undo_stack.push(AddItemCommand(self.scene, rect_item, "Add Rect"))
+        self.assertEqual(bytes(cb.mimeData().data("image/png")), before_bytes)
+
+        # Clicking Copy to Clipboard updates clipboard with the annotated PNG
+        self.assertTrue(self.window.copy_to_clipboard())
+        after_bytes = bytes(cb.mimeData().data("image/png"))
+        self.assertNotEqual(after_bytes, before_bytes)
+
+    def test_translation_panel_chunking_copy_and_languages(self) -> None:
+        self.assertEqual(DEFAULT_TARGET_LANGUAGE, "th")
+        codes = [code for code, _ in TARGET_LANGUAGES]
+        self.assertIn("th", codes)
+        self.assertIn("en", codes)
+        self.assertIn("ja", codes)
+        self.assertIn("zh-CN", codes)
+
+        # Verify chunk splitter preserves content cleanly
+        long_text = "\n".join(f"Line {i}: Hello world" for i in range(50))
+        chunks = split_text_chunks(long_text, max_chars=200)
+        self.assertGreater(len(chunks), 1)
+        self.assertEqual("".join(chunks), long_text)
+
+        # Verify translation UI update, copy, and timestamped filename
+        res = TranslateResult(
+            translated_text="สวัสดี SnapMark",
+            source_lang="en",
+            target_lang="th",
+        )
+        self.window._on_translation_finished(res)
+        self.assertEqual(self.window.translate_text_edit.toPlainText(), "สวัสดี SnapMark")
+        self.assertIn("en → th", self.window.lbl_translate_status.text())
+        self.assertTrue(self.window.copy_translated_text())
+        self.assertEqual(QApplication.clipboard().text(), "สวัสดี SnapMark")
+        self.assertRegex(
+            self.window.default_translation_filename(),
+            r"^translated_[A-Za-z-]+_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.txt$",
+        )
 
 
 if __name__ == "__main__":
