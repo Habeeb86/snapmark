@@ -70,7 +70,9 @@ def main() -> int:
 
     window = MainWindow()
     window_ref.append(window)
-    window.show()
+    # When auto-started on Windows boot (`--minimized`), stay quietly in System Tray
+    if "--minimized" not in sys.argv:
+        window.show()
     return app.exec()
 
 

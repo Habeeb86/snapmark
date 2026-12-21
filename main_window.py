@@ -46,7 +46,14 @@ from capture import (
     grab_virtual_desktop,
 )
 from commands import PropertyChangeCommand
-from hotkeys import DEFAULT_CAPTURE_SHORTCUT, GlobalHotkeyManager, HotkeySettingsDialog
+from hotkeys import (
+    DEFAULT_CAPTURE_SHORTCUT,
+    GlobalHotkeyManager,
+    HotkeySettingsDialog,
+    format_shortcut_label,
+    is_autostart_enabled,
+    set_autostart_enabled,
+)
 from icons import (
     icon_arrow,
     icon_blur,
@@ -249,9 +256,11 @@ class MainWindow(QMainWindow):
         self.btn_open_image.clicked.connect(self.open_image_file)
         layout.addWidget(self.btn_open_image)
 
-        self.btn_shortcut = QPushButton(f"Hotkey: {self._capture_shortcut}")
+        self.btn_shortcut = QPushButton(
+            f"Hotkey: {format_shortcut_label(self._capture_shortcut)}"
+        )
         self.btn_shortcut.setToolTip(
-            "Customize Capture Region shortcut & Global Windows Hotkey"
+            "Customize Capture Region shortcut (e.g. Print Screen) & Global Windows Hotkey"
         )
         self.btn_shortcut.clicked.connect(self.open_shortcut_settings)
         layout.addWidget(self.btn_shortcut)
@@ -854,11 +863,13 @@ class MainWindow(QMainWindow):
         dlg = HotkeySettingsDialog(
             current_shortcut=self._capture_shortcut,
             global_enabled=self._global_hotkey_enabled,
+            autostart_enabled=is_autostart_enabled(),
             status_text=self._global_hotkey_status,
             parent=self,
         )
         accepted = dlg.exec() == HotkeySettingsDialog.DialogCode.Accepted
         if accepted:
+            set_autostart_enabled(dlg.autostart_enabled(), self._app_dir)
             self.set_capture_shortcut(
                 dlg.selected_shortcut(),
                 global_enabled=dlg.global_hotkey_enabled(),
@@ -908,17 +919,18 @@ class MainWindow(QMainWindow):
                 self._act_capture_region.setShortcut(QKeySequence(cleaned))
 
         self._global_hotkey_status = msg
-        self.btn_shortcut.setText(f"Hotkey: {cleaned}")
+        pretty = format_shortcut_label(cleaned)
+        self.btn_shortcut.setText(f"Hotkey: {pretty}")
         self.btn_capture_region.setToolTip(
-            f"Capture a custom region of your screen ({cleaned})"
+            f"Capture a custom region of your screen ({pretty})"
         )
         if self._tray is not None:
-            self._tray.setToolTip(f"SnapMark v{APP_VERSION} — Press {cleaned} to capture")
+            self._tray.setToolTip(f"SnapMark v{APP_VERSION} — Press {pretty} to capture")
         if self._tray_act_capture is not None:
-            self._tray_act_capture.setText(f"Capture Region ({cleaned})")
+            self._tray_act_capture.setText(f"Capture Region ({pretty})")
         self.lbl_welcome_tips.setText(
             f"Shortcuts:  V Select  •  R Rect  •  E Ellipse  •  A Arrow  •  L Line  •  T Text  •  M Emoji  •  B Blur\n"
-            f"{cleaned} Capture (customizable)  •  Ctrl+Z / Ctrl+Y Undo/Redo  •  Ctrl+C Copy  •  Ctrl+S Save"
+            f"{pretty} Capture (customizable)  •  Ctrl+Z / Ctrl+Y Undo/Redo  •  Ctrl+C Copy  •  Ctrl+S Save"
         )
 
         if persist:

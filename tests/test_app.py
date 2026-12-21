@@ -31,6 +31,8 @@ from hotkeys import (
     MOD_ALT,
     MOD_CONTROL,
     MOD_SHIFT,
+    VK_SNAPSHOT,
+    format_shortcut_label,
     parse_sequence_for_win32,
 )
 from items import (
@@ -216,16 +218,21 @@ class SnapMarkTests(unittest.TestCase):
         overlay.close()
 
     def test_customizable_capture_shortcut_and_win32_parsing(self) -> None:
-        # Default should be a 2-key shortcut (not Ctrl+Shift+S Save As)
-        self.assertEqual(DEFAULT_CAPTURE_SHORTCUT, "Alt+S")
+        # Default replaces Windows Print Screen key cleanly
+        self.assertEqual(DEFAULT_CAPTURE_SHORTCUT, "Print")
+        self.assertEqual(format_shortcut_label("Print"), "Print Screen")
+        self.assertEqual(format_shortcut_label("Alt+S"), "Alt+S")
 
-        # Verify Win32 modifier & VK code mapping for 2-key & 1-key hotkeys
+        # Verify Win32 modifier & VK code mapping including Print Screen (VK_SNAPSHOT)
+        self.assertEqual(parse_sequence_for_win32("Print"), (0, VK_SNAPSHOT))
         self.assertEqual(parse_sequence_for_win32("Alt+S"), (MOD_ALT, 0x53))
         self.assertEqual(parse_sequence_for_win32("Alt+A"), (MOD_ALT, 0x41))
-        self.assertEqual(parse_sequence_for_win32("Alt+Q"), (MOD_ALT, 0x51))
         self.assertEqual(parse_sequence_for_win32("F9"), (0, 0x78))
 
-        # Verify changing shortcut updates button label & QAction without error
+        # Verify Print Screen label and custom shortcut update cleanly
+        self.window._apply_capture_shortcut("Print", global_enabled=False, persist=False, notify=False)
+        self.assertEqual(self.window.btn_shortcut.text(), "Hotkey: Print Screen")
+
         self.window._apply_capture_shortcut("Alt+A", global_enabled=False, persist=False, notify=False)
         self.assertEqual(self.window.btn_shortcut.text(), "Hotkey: Alt+A")
         self.assertEqual(

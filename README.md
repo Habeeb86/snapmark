@@ -64,7 +64,7 @@ python main.py
 
 | Shortcut | Action |
 |---|---|
-| `Alt+S` (customizable via **Hotkey** button) | Capture Screen Region (works globally on Windows!) |
+| `Print Screen` (`Print`, customizable via **Hotkey** button) | Replace Windows Print Screen to capture region globally! |
 | `Ctrl+O` | Open Image File |
 | `V` / `R` / `E` / `A` / `L` / `T` / `M` / `B` | Select / Rectangle / Ellipse / Arrow / Line / Text / Emoji / Blur |
 | `Shift` (while drawing) | Constrain square/circle or snap arrow to 15° |
