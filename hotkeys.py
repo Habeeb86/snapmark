@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 from pathlib import Path
 from typing import Callable
 
@@ -40,7 +41,9 @@ PRESET_SHORTCUTS = [
 # Win32 constants
 WM_HOTKEY = 0x0312
 WM_KEYDOWN = 0x0100
+WM_KEYUP = 0x0101
 WM_SYSKEYDOWN = 0x0104
+WM_SYSKEYUP = 0x0105
 WH_KEYBOARD_LL = 13
 VK_SNAPSHOT = 0x2C
 VK_SHIFT = 0x10
@@ -56,6 +59,26 @@ MOD_NOREPEAT = 0x4000
 
 RUN_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
 RUN_REG_NAME = "SnapMark"
+KEYBOARD_REG_PATH = r"Control Panel\Keyboard"
+WIN_SNIP_PRTSC_VALUE = "PrintScreenKeyForSnippingEnabled"
+
+
+def set_windows_snipping_printscreen_enabled(enabled: bool) -> bool:
+    """
+    Toggle Windows 11's built-in 'Use the Print screen key to open screen capture'
+    user setting (HKCU\\Control Panel\\Keyboard\\PrintScreenKeyForSnippingEnabled).
+    Setting it to 0 prevents Windows Snipping Tool from stealing Print Screen.
+    """
+    if sys.platform != "win32":
+        return False
+    try:
+        import winreg
+
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, KEYBOARD_REG_PATH) as key:
+            winreg.SetValueEx(key, WIN_SNIP_PRTSC_VALUE, 0, winreg.REG_DWORD, 1 if enabled else 0)
+        return True
+    except OSError:
+        return False
 
 
 def format_shortcut_label(seq_str: str) -> str:
@@ -200,6 +223,7 @@ class GlobalHotkeyManager(QAbstractNativeEventFilter):
         self._current_sequence = ""
         self._ll_hook_handle: int = 0
         self._ll_proc: object | None = None
+        self._last_prtsc_trigger: float = 0.0
 
     @property
     def is_supported(self) -> bool:
@@ -260,7 +284,7 @@ class GlobalHotkeyManager(QAbstractNativeEventFilter):
             user32.GetAsyncKeyState.restype = ctypes.c_short
 
             def low_level_proc(nCode: int, wParam: int, lParam: int) -> int:
-                if nCode >= 0 and wParam in (WM_KEYDOWN, WM_SYSKEYDOWN):
+                if nCode >= 0 and wParam in (WM_KEYDOWN, WM_SYSKEYDOWN, WM_KEYUP, WM_SYSKEYUP):
                     kb = KBDLLHOOKSTRUCT.from_address(lParam)
                     if kb.vkCode == VK_SNAPSHOT and not (kb.flags & LLKHF_INJECTED):
                         # Only intercept bare Print Screen (no Ctrl/Alt/Shift held)
@@ -268,8 +292,14 @@ class GlobalHotkeyManager(QAbstractNativeEventFilter):
                         alt = bool(user32.GetAsyncKeyState(VK_MENU) & 0x8000)
                         shift = bool(user32.GetAsyncKeyState(VK_SHIFT) & 0x8000)
                         if not (ctrl or alt or shift):
-                            QTimer.singleShot(0, self._callback)
-                            return 1  # Swallow so Windows Snipping Tool does not open
+                            # Trigger once with 350ms debounce (handles keyboards that send
+                            # only KeyUp or both KeyDown+KeyUp) and swallow BOTH down & up
+                            # so Windows 11 Snipping Tool (which triggers on KeyUp) never opens.
+                            now = time.monotonic()
+                            if now - self._last_prtsc_trigger >= 0.35:
+                                self._last_prtsc_trigger = now
+                                QTimer.singleShot(0, self._callback)
+                            return 1
                 return int(user32.CallNextHookEx(self._ll_hook_handle, nCode, wParam, lParam))
 
             proc = HOOKPROC(low_level_proc)
@@ -318,6 +348,17 @@ class GlobalHotkeyManager(QAbstractNativeEventFilter):
 
         win_mods, vk = parsed
 
+        # For bare Print Screen on Windows 10/11, ALWAYS prefer WH_KEYBOARD_LL
+        # (swallowing both KeyDown and KeyUp) + disabling Windows Snipping Tool's
+        # PrintScreen setting so Windows 11 Snipping Tool cannot intercept KeyUp first.
+        if vk == VK_SNAPSHOT and win_mods == 0:
+            set_windows_snipping_printscreen_enabled(False)
+            if self._install_printscreen_ll_hook():
+                return (
+                    True,
+                    "Print Screen (PrtSc) now opens SnapMark instead of Windows Snipping Tool.",
+                )
+
         import ctypes
 
         user32 = ctypes.windll.user32
@@ -329,14 +370,6 @@ class GlobalHotkeyManager(QAbstractNativeEventFilter):
                 self._installed = True
             self._registered = True
             return True, f"Global Windows hotkey '{label}' is active."
-
-        # If bare Print Screen was blocked by Windows Snipping Tool, use LL hook cleanly
-        if vk == VK_SNAPSHOT and win_mods == 0:
-            if self._install_printscreen_ll_hook():
-                return (
-                    True,
-                    "Print Screen (PrtSc) now launches SnapMark instead of Windows Snipping Tool.",
-                )
 
         return (
             False,
