@@ -9,8 +9,19 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QMimeData, QSettings, Qt, QTimer
-from PyQt6.QtGui import QAction, QCloseEvent, QColor, QIcon, QImage, QKeyEvent, QKeySequence, QPixmap, QShowEvent
+from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QMimeData, QSettings, Qt, QTimer, QUrl
+from PyQt6.QtGui import (
+    QAction,
+    QCloseEvent,
+    QColor,
+    QDesktopServices,
+    QIcon,
+    QImage,
+    QKeyEvent,
+    QKeySequence,
+    QPixmap,
+    QShowEvent,
+)
 from PyQt6.QtWidgets import (
     QApplication,
     QButtonGroup,
@@ -123,7 +134,9 @@ class MainWindow(QMainWindow):
             self.setWindowIcon(QIcon(str(icon_path)))
         self._overlay: CropOverlay | None = None
         self._capturing = False
-        self._last_save_dir = str(Path.home() / "Pictures")
+        self._default_autosave_dir = str(Path.home() / "Pictures" / "SnapMark")
+        self._last_save_dir = self._default_autosave_dir
+        self._current_autosave_path: Path | None = None
         self._syncing_controls = False
         self._latest_update_info: UpdateInfo | None = None
         self._bg_update_worker: UpdateCheckWorker | None = None
@@ -158,6 +171,13 @@ class MainWindow(QMainWindow):
         )
         saved_theme = str(self._settings.value("theme", "dark")).lower()
         self._theme: str = "light" if saved_theme == "light" else "dark"
+        self._auto_save_enabled: bool = (
+            str(self._settings.value("auto_save_enabled", "true")).lower() == "true"
+        )
+        self._auto_save_dir: str = str(
+            self._settings.value("auto_save_dir", self._default_autosave_dir)
+        )
+        self._last_save_dir = self._auto_save_dir
         self._global_hotkey_status: str = ""
         self._global_hotkey = GlobalHotkeyManager(self.start_region_capture)
         self._act_capture_region: QAction | None = None
@@ -323,6 +343,15 @@ class MainWindow(QMainWindow):
         self.btn_save_png.setToolTip("Deselect handles and save timestamped PNG file (Ctrl+S)")
         self.btn_save_png.clicked.connect(self.save_png)
         layout.addWidget(self.btn_save_png)
+
+        self.btn_history = QPushButton("History ▾")
+        self.btn_history.setToolTip(
+            "Auto-Save settings, open captures folder, and quick-load recent screenshots"
+        )
+        self.history_menu = QMenu(self.btn_history)
+        self.history_menu.aboutToShow.connect(self._rebuild_history_menu)
+        self.btn_history.setMenu(self.history_menu)
+        layout.addWidget(self.btn_history)
 
         return bar
 
@@ -1112,9 +1141,15 @@ class MainWindow(QMainWindow):
         self.load_pixmap(pixmap)
         # Immediately copy captured screenshot to clipboard so user can press Ctrl+V right away
         self.copy_to_clipboard(silent=True)
-        self._notify(
-            f"Captured {pixmap.width()} × {pixmap.height()} px — copied to clipboard (ready to Ctrl+V)"
-        )
+        saved_path = self.auto_save_capture(pixmap)
+        if saved_path is not None:
+            self._notify(
+                f"Captured {pixmap.width()} × {pixmap.height()} px — copied (Ctrl+V) & saved: {saved_path.name}"
+            )
+        else:
+            self._notify(
+                f"Captured {pixmap.width()} × {pixmap.height()} px — copied to clipboard (ready to Ctrl+V)"
+            )
 
     def _on_capture_cancelled(self) -> None:
         self._overlay = None
@@ -1145,9 +1180,15 @@ class MainWindow(QMainWindow):
         self.load_pixmap(pix)
         # Immediately copy captured full screen to clipboard for instant Ctrl+V
         self.copy_to_clipboard(silent=True)
-        self._notify(
-            f"Captured full screen ({pix.width()} × {pix.height()} px) — copied to clipboard (ready to Ctrl+V)"
-        )
+        saved_path = self.auto_save_capture(pix)
+        if saved_path is not None:
+            self._notify(
+                f"Captured full screen ({pix.width()} × {pix.height()} px) — copied (Ctrl+V) & saved: {saved_path.name}"
+            )
+        else:
+            self._notify(
+                f"Captured full screen ({pix.width()} × {pix.height()} px) — copied to clipboard (ready to Ctrl+V)"
+            )
 
     def open_image_file(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
@@ -1446,6 +1487,7 @@ class MainWindow(QMainWindow):
         menu.addAction("Capture Full Screen", self.capture_full_screen)
         menu.addSeparator()
         menu.addAction("Open SnapMark Window", self.restore_from_tray)
+        menu.addAction("Open Captures Folder", self.open_autosave_folder)
         menu.addAction("Check for Updates…", self._open_update_from_tray)
         menu.addSeparator()
         menu.addAction("Quit SnapMark", self.quit_application)
@@ -1642,10 +1684,160 @@ class MainWindow(QMainWindow):
         clipboard.setMimeData(mime)
 
         if not silent:
-            self._notify(
-                f"Copied clean PNG ({image.width()} × {image.height()} px) to clipboard"
-            )
+            # If user manually copies an annotated screenshot while Auto-Save is ON,
+            # also save an `_annotated.png` copy alongside the original capture.
+            annotated_saved = None
+            if (
+                self._auto_save_enabled
+                and self._current_autosave_path is not None
+                and len(self.scene.annotation_items()) > 0
+            ):
+                annotated_saved = self._save_annotated_companion(image)
+            if annotated_saved is not None:
+                self._notify(
+                    f"Copied PNG ({image.width()} × {image.height()} px) & saved {annotated_saved.name}"
+                )
+            else:
+                self._notify(
+                    f"Copied clean PNG ({image.width()} × {image.height()} px) to clipboard"
+                )
         return True
+
+    # =========================================================================
+    # Auto-Save & Capture History Folder
+    # =========================================================================
+
+    @property
+    def auto_save_dir(self) -> Path:
+        return Path(self._auto_save_dir)
+
+    def set_auto_save_enabled(self, enabled: bool, persist: bool = True) -> None:
+        self._auto_save_enabled = bool(enabled)
+        if persist:
+            self._settings.setValue("auto_save_enabled", "true" if self._auto_save_enabled else "false")
+            self._settings.sync()
+
+    def set_auto_save_dir(self, folder: str, persist: bool = True) -> None:
+        cleaned = folder.strip()
+        if not cleaned:
+            return
+        self._auto_save_dir = cleaned
+        self._last_save_dir = cleaned
+        if persist:
+            self._settings.setValue("auto_save_dir", cleaned)
+            self._settings.sync()
+
+    def _unique_capture_path(self, folder: Path) -> Path:
+        stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+        candidate = folder / f"screenshot_{stamp}.png"
+        idx = 1
+        while candidate.exists():
+            candidate = folder / f"screenshot_{stamp}_{idx}.png"
+            idx += 1
+        return candidate
+
+    def auto_save_capture(self, pixmap: QPixmap) -> Path | None:
+        """Save a newly captured screenshot automatically to the Auto-Save folder."""
+        self._current_autosave_path = None
+        if not self._auto_save_enabled or pixmap.isNull():
+            return None
+        try:
+            folder = self.auto_save_dir
+            folder.mkdir(parents=True, exist_ok=True)
+            target = self._unique_capture_path(folder)
+            if pixmap.save(str(target), "PNG"):
+                self._current_autosave_path = target
+                return target
+        except OSError:
+            pass
+        return None
+
+    def _save_annotated_companion(self, image: QImage) -> Path | None:
+        if self._current_autosave_path is None:
+            return None
+        try:
+            stem = self._current_autosave_path.stem
+            if not stem.endswith("_annotated"):
+                target = self._current_autosave_path.with_name(f"{stem}_annotated.png")
+            else:
+                target = self._current_autosave_path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if image.save(str(target), "PNG"):
+                return target
+        except OSError:
+            pass
+        return None
+
+    def list_recent_captures(self, limit: int = 8) -> list[Path]:
+        """Return newest-first PNG files in the Auto-Save folder."""
+        folder = self.auto_save_dir
+        if not folder.is_dir():
+            return []
+        try:
+            pngs = [p for p in folder.iterdir() if p.is_file() and p.suffix.lower() == ".png"]
+            pngs.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+            return pngs[:limit]
+        except OSError:
+            return []
+
+    def open_autosave_folder(self) -> None:
+        """Create (if needed) and open the Auto-Save folder in the OS file manager."""
+        folder = self.auto_save_dir
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+
+    def choose_autosave_folder(self) -> None:
+        """Prompt user to pick a custom folder for Auto-Save captures."""
+        chosen = QFileDialog.getExistingDirectory(
+            self,
+            "Choose Auto-Save Captures Folder",
+            str(self.auto_save_dir),
+        )
+        if chosen:
+            self.set_auto_save_dir(chosen, persist=True)
+            self._notify(f"Auto-Save folder set to: {chosen}")
+
+    def _open_recent_capture(self, path: Path) -> None:
+        pix = QPixmap(str(path))
+        if pix.isNull():
+            QMessageBox.warning(self, "Open Failed", f"Could not load image:\n{path}")
+            return
+        self._current_autosave_path = path
+        self.load_pixmap(pix)
+        self._notify(f"Loaded {path.name}")
+
+    def _rebuild_history_menu(self) -> None:
+        self.history_menu.clear()
+
+        act_open = self.history_menu.addAction(f"Open Folder ({self.auto_save_dir.name})")
+        act_open.setToolTip(str(self.auto_save_dir))
+        act_open.triggered.connect(self.open_autosave_folder)
+
+        act_toggle = QAction("Auto-Save Every Capture", self.history_menu)
+        act_toggle.setCheckable(True)
+        act_toggle.setChecked(self._auto_save_enabled)
+        act_toggle.triggered.connect(lambda checked: self.set_auto_save_enabled(checked, persist=True))
+        self.history_menu.addAction(act_toggle)
+
+        act_change = self.history_menu.addAction("Change Auto-Save Folder…")
+        act_change.triggered.connect(self.choose_autosave_folder)
+
+        self.history_menu.addSeparator()
+
+        recent = self.list_recent_captures(limit=8)
+        if not recent:
+            empty_act = self.history_menu.addAction("No recent captures yet")
+            empty_act.setEnabled(False)
+            return
+
+        hdr = self.history_menu.addAction("Recent Captures:")
+        hdr.setEnabled(False)
+        for path in recent:
+            act = self.history_menu.addAction(path.name)
+            act.triggered.connect(lambda _checked=False, p=path: self._open_recent_capture(p))
 
     def default_export_filename(self) -> str:
         stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")

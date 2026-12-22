@@ -20,9 +20,10 @@ A native desktop screen capture and non-destructive, object-based image annotati
    - **Dynamic Privacy Blur (`B`)**: Drag over sensitive areas for **Pixelate (Mosaic)** or **Gaussian Blur**. Moving or resizing a blur box dynamically recalculates pixels from the underlying base screenshot in real time.
    - **Styling & History**: Quick color swatches + custom color picker, stroke width / font size / blur intensity sliders (live-updates selected objects), plus full undoable **Undo (`Ctrl+Z`)**, **Redo (`Ctrl+Y`)**, **Delete**, and **Clear All**.
 
-4. **Instant Auto-Copy & Clean PNG Export**
-   - Every captured screenshot (Region or Full Screen) is **automatically copied to the clipboard** so you can press `Ctrl+V` immediately in any app.
-   - If you add annotations (shapes, arrows, text, or blur), click **Copy to Clipboard (`Ctrl+C`)** to copy the updated clean PNG.
+4. **Auto-Save History, Instant Auto-Copy & Clean PNG Export**
+   - Every captured screenshot (Region or Full Screen) is **automatically copied to the clipboard** (`Ctrl+V` ready!) AND **automatically saved** as a timestamped PNG in `Pictures\SnapMark` (customizable via **`History ▾`**).
+   - Click **`History ▾`** in the top bar (or right-click the System Tray icon → **Open Captures Folder**) to browse saved captures, open any of the 8 most recent captures right back onto the canvas, toggle Auto-Save on/off, or change the folder.
+   - If you add annotations and click **Copy to Clipboard (`Ctrl+C`)**, SnapMark also saves a companion `*_annotated.png` alongside the original capture.
    - Automatically commits active inline text edits and deselects all selection bounding boxes and resize handles before rendering.
    - **Save PNG (`Ctrl+S`)** with a pre-filled timestamped filename (`screenshot_YYYY-MM-DD_HH-MM-SS.png`).
 

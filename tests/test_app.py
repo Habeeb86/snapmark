@@ -73,12 +73,16 @@ class SnapMarkTests(unittest.TestCase):
         cls.app = QApplication.instance() or QApplication([])
 
     def setUp(self) -> None:
+        self._tmp_autosave = tempfile.TemporaryDirectory()
         self.window = MainWindow()
+        self.window.set_auto_save_dir(self._tmp_autosave.name, persist=False)
+        self.window.set_auto_save_enabled(True, persist=False)
         self.scene: AnnotationScene = self.window.scene
         self.window.load_pixmap(make_split_test_pixmap(400, 300))
 
     def tearDown(self) -> None:
         self.window.close()
+        self._tmp_autosave.cleanup()
 
     def test_shapes_are_independent_objects_and_transparent_fill(self) -> None:
         rect_item = RectAnnotationItem(QRectF(20, 20, 120, 80), QColor("#22c55e"), 4)
@@ -541,6 +545,37 @@ class SnapMarkTests(unittest.TestCase):
         self.assertEqual(self.window._theme, "dark")
         self.assertEqual(self.window.btn_theme.text(), "☀ Light")
         self.assertEqual(self.window.view.backgroundBrush().color().name().lower(), "#0f172a")
+
+    def test_auto_save_capture_history_and_annotated_companion(self) -> None:
+        # Capture #1 auto-saves a timestamped PNG to auto_save_dir
+        pix1 = make_split_test_pixmap(320, 200)
+        self.window._on_region_captured(pix1)
+        p1 = self.window._current_autosave_path
+        self.assertIsNotNone(p1)
+        self.assertTrue(p1.is_file())
+        self.assertRegex(p1.name, r"^screenshot_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.png$")
+
+        # Capture #2 within the same second creates a unique non-overwriting file
+        self.window._on_region_captured(pix1)
+        p2 = self.window._current_autosave_path
+        self.assertIsNotNone(p2)
+        self.assertNotEqual(p1, p2)
+        self.assertTrue(p2.is_file())
+
+        # Adding an annotation and clicking Copy also saves a companion *_annotated.png
+        rect = RectAnnotationItem(QRectF(20, 20, 100, 70), QColor("#22c55e"), 4)
+        self.scene.undo_stack.push(AddItemCommand(self.scene, rect, "Add Rect"))
+        self.assertTrue(self.window.copy_to_clipboard(silent=False))
+        annotated_path = p2.with_name(f"{p2.stem}_annotated.png")
+        self.assertTrue(annotated_path.is_file())
+
+        # Recent captures list returns PNGs newest-first
+        recent = self.window.list_recent_captures(limit=8)
+        self.assertGreaterEqual(len(recent), 3)
+
+        # Disabling Auto-Save prevents saving new files
+        self.window.set_auto_save_enabled(False, persist=False)
+        self.assertIsNone(self.window.auto_save_capture(pix1))
 
 
 if __name__ == "__main__":

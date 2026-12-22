@@ -126,6 +126,10 @@ QPushButton:disabled {
     color: #475569;
     border-color: #1e293b;
 }
+QPushButton::menu-indicator {
+    image: none;
+    width: 0px;
+}
 QPushButton#PrimaryButton {
     background-color: #0284c7;
     color: #ffffff;
@@ -371,6 +375,10 @@ QPushButton:disabled {
     background-color: #f1f5f9;
     color: #94a3b8;
     border-color: #e2e8f0;
+}
+QPushButton::menu-indicator {
+    image: none;
+    width: 0px;
 }
 QPushButton#PrimaryButton {
     background-color: #0284c7;
